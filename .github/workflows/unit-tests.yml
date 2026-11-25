@@ -17,13 +17,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: dart-lang/setup-dart@v1
+      - uses: subosito/flutter-action@v2
         with:
-          sdk: '3.13.7'
-      - run: dart pub get --enforce-lockfile
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+      - run: printf '[]\n' > assets/library/catalog.json
+      - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test
-      - run: dart analyze --fatal-infos
-      - run: dart test
+      - run: flutter analyze --fatal-infos --no-pub
+      - run: flutter test --no-pub
 
   service-unit-tests:
     name: Service unit tests
@@ -39,3 +42,27 @@ jobs:
       - run: python -m pip install -r service/requirements-ci.txt
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python -m unittest discover -s service/tests -v
+
+  android-compile:
+    name: Android compile (fixture catalog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+      - run: printf '[]\n' > assets/library/catalog.json
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build apk --debug --no-pub

@@ -1,6 +1,20 @@
 name: loreflow
+description: An offline-first audiobook player with cited story help.
 publish_to: none
+version: 0.1.0+1
 environment:
   sdk: ^3.13.0
+  flutter: '>=3.47.8'
+dependencies:
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.6
+  sqlite3: ^3.9.2
 dev_dependencies:
   test: ^1.26.0
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/library/

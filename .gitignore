@@ -5,8 +5,14 @@ __pycache__/
 /LoreFlow Innovation.pdf
 .venv/
 /content/generated/
-/app/assets/library/
+/app/assets/library/*
+!/app/assets/library/.gitkeep
 /app/build/
 /app/android/key.properties
 *.jks
 *.keystore
+/app/.flutter-plugins-dependencies
+/app/android/.kotlin/
+/app/android/app/.cxx/
+/content/sources/*.mp3
+/content/sources/*.m4a
