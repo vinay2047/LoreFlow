@@ -1,0 +1,239 @@
+import asyncio
+import json
+import unittest
+from contextlib import asynccontextmanager
+from unittest.mock import patch
+
+import httpx
+import numpy as np
+
+from service.answers import NEUTRAL_TEXT
+from service.api import HelpService, create_app
+from service.content import LoadedBook
+from service.help_contract import ContentPackage, Passage
+from service.ollama import ModelUnavailable, Ollama
+from service.retrieval import SearchIndex
+
+FIRST = Passage("p1", "chapter", 0, 2000, "Mara shelved the red map.")
+FUTURE = Passage("p2", "chapter", 2000, 4000, "Mara had stolen the red map.")
+FOREIGN = Passage("p1", "chapter", 0, 1000, "Rhea burned the red map.")
+BODY = {
+    "request_id": "request-1", "book_id": "sample", "package_version": "v1",
+    "manifest_fingerprint": "sample-hash", "cutoff_ms": 2000,
+    "mode": "question", "question": "Where is the red map? ListenerPrivateMarker",
+}
+
+
+def proposal(text="Mara shelved it.", quotation=FIRST.text, passage_id=FIRST.passage_id):
+    return {"outcome": "answer", "items": [
+        {"text": text, "quotations": [{"passage_id": passage_id, "text": quotation}]},
+    ]}
+
+
+def loaded(fingerprint, *passages):
+    return LoadedBook(ContentPackage(fingerprint, 6000, passages),
+                      SearchIndex.from_passages(passages, np.ones((len(passages), 1))))
+
+
+class ScriptedModel:
+    revision = "fixture-model"
+
+    def __init__(self):
+        self.gen = proposal()
+        self.verdict = {"supported": [True]}
+        self.calls = []
+        self.check_hook = lambda: None
+        self.chat_hook = None
+
+    async def check(self, timeout):
+        self.check_hook()
+
+    async def chat(self, prompt, data, schema, tokens, timeout):
+        self.calls.append((prompt, data, schema, tokens, timeout))
+        if self.chat_hook:
+            await self.chat_hook(tokens)
+        output = self.gen if tokens == 512 else self.verdict
+        return json.dumps(output) if not isinstance(output, str) else output
+
+
+class EndpointTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.model = ScriptedModel()
+        self.current = 0.0
+        self.service = HelpService({
+            ("sample", "v1"): loaded("sample-hash", FIRST, FUTURE),
+            ("other", "v1"): loaded("other-hash", FOREIGN),
+        }, lambda text: np.array([1.0]), self.model, clock=lambda: self.current)
+
+    @asynccontextmanager
+    async def client(self):
+        application = create_app(self.service)
+        async with application.router.lifespan_context(application):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application),
+                                         base_url="http://test") as client:
+                yield client
+
+    async def test_response_echoes_identity_delivers_checked_text_and_logs_only_metadata(self):
+        self.model.gen = proposal("Mara shelved the map. CheckedAnswerMarker")
+        async with self.client() as client:
+            with self.assertLogs("loreflow.help", "INFO") as logs:
+                response = await client.post("/v1/help", json=BODY)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        for key in ("request_id", "book_id", "package_version", "manifest_fingerprint", "cutoff_ms"):
+            self.assertEqual(body[key], BODY[key])
+        self.assertEqual(body["text"], "Mara shelved the map. CheckedAnswerMarker")
+        self.assertEqual(body["sources"], [
+            {"passage_id": "p1", "chapter_id": "chapter", "start_ms": 0, "end_ms": 2000},
+        ])
+        self.assertEqual([call[3] for call in self.model.calls], [512, 160])
+        for _, model_input, _, _, _ in self.model.calls:
+            self.assertEqual(model_input["excerpts"], [{"passage_id": "p1", "text": FIRST.text}])
+        self.assertIn("request-1", logs.output[0])
+        self.assertNotIn("ListenerPrivateMarker", logs.output[0])
+        self.assertNotIn("CheckedAnswerMarker", logs.output[0])
+        self.assertIn("verification_ms", logs.output[0])
+
+    async def test_unsupported_contradictory_and_malformed_results_stay_neutral(self):
+        async with self.client() as client:
+            for content, verdict, expected_calls in (
+                (proposal("Mara threw the red map away."), {"supported": [False]}, 2),
+                (proposal("The map is green."), {"supported": [False]}, 2),
+                (proposal("Rhea burned the red map.", FOREIGN.text), {}, 1),
+                (proposal("Mara stole it.", FUTURE.text, FUTURE.passage_id), {}, 1),
+                (proposal(), {"supported": [1]}, 2),
+                (proposal(), {"supported": [True, True]}, 2),
+                (proposal(), "malformed verifier output", 2),
+                ("malformed generator output", {}, 1),
+                (proposal("Mara shelved it. " + chr(0xd800)), {}, 1),
+            ):
+                with self.subTest(content=content, verdict=verdict):
+                    self.model.gen, self.model.verdict = content, verdict
+                    self.model.calls.clear()
+                    answer = (await client.post("/v1/help", json=BODY)).json()
+                    self.assertEqual(answer["outcome"], "insufficient_evidence")
+                    self.assertEqual(answer["text"], NEUTRAL_TEXT)
+                    self.assertEqual(answer["sources"], [])
+                    self.assertEqual(len(self.model.calls), expected_calls)
+
+    async def test_empty_cutoff_validation_and_missing_manifest(self):
+        async with self.client() as client:
+            self.assertEqual((await client.post("/v1/help", content="{")).status_code, 422)
+            broken_unicode = json.dumps(BODY | {"question": chr(0xd800)})
+            self.assertEqual((await client.post("/v1/help", content=broken_unicode)).status_code, 422)
+            self.assertEqual(
+                (await client.post("/v1/help", json=BODY | {"manifest_fingerprint": "old"})).status_code,
+                409,
+            )
+            neutral = await client.post("/v1/help", json=BODY | {"cutoff_ms": 1999})
+            self.assertEqual(neutral.json()["text"], NEUTRAL_TEXT)
+        self.assertEqual(self.model.calls, [])
+
+    async def test_clarification_options_use_verified_ids_and_end_after_one_followup(self):
+        self.model.gen = {
+            "outcome": "clarify",
+            "items": [proposal("Mara")["items"][0], proposal("red map")["items"][0]],
+        }
+        self.model.verdict = {"supported": [True, True]}
+        async with self.client() as client:
+            result = (await client.post("/v1/help", json=BODY)).json()
+            self.assertEqual(result["options"], [
+                {"label": "Mara", "source_ids": ["p1"]},
+                {"label": "red map", "source_ids": ["p1"]},
+            ])
+            self.model.calls.clear()
+            followup = await client.post("/v1/help", json=BODY | {"clarification": "Mara"})
+            self.assertEqual(followup.json()["text"], NEUTRAL_TEXT)
+            self.assertEqual(self.model.calls[0][1]["question"], BODY["question"])
+            self.assertEqual(self.model.calls[0][1]["clarification"], "Mara")
+            self.assertEqual(len(self.model.calls), 1)
+
+    async def test_mock_clock_enforces_whole_request_budget_in_each_stage(self):
+        async with self.client() as client:
+            for stage in ("retrieval", "check", "generation", "verification"):
+                with self.subTest(stage=stage):
+                    self.current = 0
+                    self.model.check_hook = lambda: None
+                    self.service.embed_query = lambda text: np.array([1.0])
+
+                    def out_of_time():
+                        self.current = 20
+
+                    if stage == "retrieval":
+                        def slow_embed(text):
+                            out_of_time()
+                            return np.array([1.0])
+                        self.service.embed_query = slow_embed
+                    if stage == "check":
+                        self.model.check_hook = out_of_time
+
+                    async def chat_hook(tokens):
+                        if (stage, tokens) in (("generation", 512), ("verification", 160)):
+                            out_of_time()
+
+                    self.model.chat_hook = chat_hook
+                    result = await client.post("/v1/help", json=BODY)
+                    self.assertEqual(result.status_code, 504)
+                    self.assertFalse(self.service.model_slot.locked())
+
+    async def test_busy_unavailable_and_cancelled_work_hold_slot_until_confirmed_end(self):
+        entered, cancelling, released = (asyncio.Event() for _ in range(3))
+
+        async def slow_model(tokens):
+            entered.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelling.set()
+                await released.wait()
+                raise
+
+        self.model.chat_hook = slow_model
+        async with self.client() as client:
+            with patch("service.api.TIME_LIMIT", 0.15):
+                pending = asyncio.create_task(client.post("/v1/help", json=BODY))
+                await asyncio.wait_for(entered.wait(), 2)
+                busy = await client.post("/v1/help", json=BODY)
+                self.assertEqual(busy.status_code, 503)
+                self.assertEqual((await pending).status_code, 504)
+                await asyncio.wait_for(cancelling.wait(), 2)
+                self.assertTrue(self.service.model_slot.locked())
+                released.set()
+                await asyncio.wait_for(self.service.model_slot.acquire(), 2)
+                self.service.model_slot.release()
+
+            self.model.chat_hook = None
+
+            def unavailable():
+                raise ModelUnavailable
+
+            self.model.check_hook = unavailable
+            self.assertEqual((await client.post("/v1/help", json=BODY)).status_code, 503)
+            self.assertFalse(self.service.model_slot.locked())
+
+
+class OllamaTest(unittest.IsolatedAsyncioTestCase):
+    async def test_adapter_pins_model_and_uses_separated_prompt_and_schema(self):
+        calls = []
+
+        async def handler(request):
+            calls.append(request)
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": [{"name": "qwen3:4b", "digest": "a" * 64}]})
+            return httpx.Response(200, json={
+                "message": {"content": "{}"}, "done": True, "done_reason": "stop",
+            })
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler),
+                                     base_url="http://test") as client:
+            ollama = Ollama(client, "qwen3:4b", "a" * 64)
+            await ollama.check(1)
+            self.assertEqual(await ollama.chat("rules", {"question": "untrusted"}, {}, 160, 1), "{}")
+            with self.assertRaises(ModelUnavailable):
+                await Ollama(client, "qwen3:4b", "b" * 64).check(1)
+        sent = json.loads(calls[1].content)
+        self.assertEqual(sent["messages"][0], {"role": "system", "content": "rules"})
+        self.assertEqual(sent["messages"][1]["role"], "user")
+        self.assertEqual(sent["options"]["num_predict"], 160)
+        self.assertFalse(sent["think"])
+        self.assertFalse(sent["stream"])
