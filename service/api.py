@@ -14,8 +14,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from service.answers import (
-    GENERATION_PROMPT, GENERATION_SCHEMA, VERIFICATION_PROMPT, VERIFICATION_SCHEMA,
-    InvalidAnswer, generation_input, read_proposal, response, verification_input, verify_verdict,
+    InvalidAnswer, generation_input, generation_policy, read_proposal, response,
+    verification_input, verification_policy, verify_verdict,
 )
 from service.content import Encoder, load_library
 from service.help_contract import HelpRequestError, parse_help_request
@@ -74,10 +74,11 @@ class HelpService:
             async with self.model_slot:
                 started = self.clock()
                 try:
+                    prompt, schema = generation_policy(request)
                     await self.model.check(deadline.remaining())
                     proposal = await self.model.chat(
-                        GENERATION_PROMPT, generation_input(request, evidence),
-                        GENERATION_SCHEMA, 512, deadline.remaining(),
+                        prompt, generation_input(request, evidence), schema, 512,
+                        deadline.remaining(),
                     )
                 finally:
                     timings["generation_ms"] = _elapsed(self.clock, started)
@@ -87,9 +88,10 @@ class HelpService:
                     return response(request)
                 started = self.clock()
                 try:
+                    prompt, schema = verification_policy(len(items))
                     verdict = await self.model.chat(
-                        VERIFICATION_PROMPT, verification_input(request, evidence, outcome, items),
-                        VERIFICATION_SCHEMA, 160, deadline.remaining(),
+                        prompt, verification_input(request, evidence, outcome, items),
+                        schema, 160, deadline.remaining(),
                     )
                 finally:
                     timings["verification_ms"] = _elapsed(self.clock, started)
