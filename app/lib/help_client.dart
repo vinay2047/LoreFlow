@@ -74,6 +74,9 @@ abstract interface class HelpTransport {
 final class DeviceHelpTransport implements HelpTransport {
   const DeviceHelpTransport(this.endpoint);
 
+  DeviceHelpTransport.forDemo({required bool debugBuild})
+    : this(debugBuild ? Uri.parse('http://10.0.2.2:8000/v1/help') : null);
+
   final Uri? endpoint;
 
   @override

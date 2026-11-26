@@ -33,7 +33,7 @@ The first package build downloads the pinned BGE encoder. Use `--local-files-onl
 
 The two complete recordings are *The Adventure of the Blue Carbuncle* (J. A. Carter, 41:34) and *The Adventure of the Engineer's Thumb* (Kevin McAsh, 42:03), written by Arthur Conan Doyle. The recording tracks are 7 and 9 from the 2007 LibriVox edition. The aligned excerpts use Project Gutenberg ebook 1661. The source JSON records the attribution and timing for each edition. [LibriVox catalog](https://librivox.org/the-adventures-of-sherlock-holmes/) · [LibriVox public-domain policy](https://librivox.org/pages/public-domain/) · [Project Gutenberg edition](https://www.gutenberg.org/ebooks/1661)
 
-## Run the development demo
+## Run the laptop demo
 
 Start Ollama on loopback and download the local model before testing. The prepared demo computer used `qwen3:8b` at digest `500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41`. Check the installed digest using `GET http://127.0.0.1:11434/api/tags`.
 
@@ -45,16 +45,16 @@ export LOREFLOW_OLLAMA_DIGEST=500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c249
 .venv/bin/python -m service
 ```
 
-On an Android 12 or newer phone, install English on-device speech recognition and an English offline text-to-speech voice. Use headphones for spoken testing. With the phone authorized for USB debugging, run:
+Start an Android 12 or newer virtual device in Android Studio Device Manager. Use the emulator ID from `flutter devices` to launch the Flutter app.
 
 ```sh
-adb reverse tcp:8000 tcp:8000
 cd app
 flutter pub get --enforce-lockfile
-flutter run --debug
+flutter devices
+flutter run -d <emulator-id>
 ```
 
-The signed private build contains the same library and notebook with the development help endpoint disabled. Configure `app/android/key.properties` locally with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`, then run `flutter build apk --release` in `app`. Keep the signing key for private updates. The development app uses a separate Android application ID.
+The emulator connects to the laptop's loopback service at `http://10.0.2.2:8000`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. For an optional spoken turn, enable host microphone input in the emulator's Extended Controls and check that the virtual device has on-device English recognition and an offline English voice. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
 
 ## Run the checks
 
@@ -69,4 +69,4 @@ flutter test --no-pub
 flutter build apk --debug --no-pub
 ```
 
-GitHub Actions runs the Python and Flutter suites and compiles an Android APK with a fixture catalog. The physical-device walkthrough, listening trial, and quality gates are in the [implementation plan](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases).
+GitHub Actions runs the Python and Flutter suites and compiles the Android debug app with a fixture catalog. The emulator walkthrough, listening trial, and quality gates are in the [implementation plan](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases).
