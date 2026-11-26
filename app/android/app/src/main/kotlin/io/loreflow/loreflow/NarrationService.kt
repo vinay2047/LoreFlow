@@ -139,7 +139,6 @@ class NarrationService : MediaSessionService() {
     fun play(id: String): Map<String, Any>? {
         if (!matches(id)) return null
         if (player.playbackState == Player.STATE_ENDED) return report("ended")
-        if (!player.isPlaying) anchor = player.currentPosition
         player.play()
         return report("started")
     }
@@ -149,7 +148,6 @@ class NarrationService : MediaSessionService() {
         val wasPlaying = player.isPlaying
         player.pause()
         finishSegment(player.currentPosition)
-        anchor = player.currentPosition
         return report("paused", wasPlaying)
     }
 
@@ -186,7 +184,6 @@ class NarrationService : MediaSessionService() {
         if (activeId == null) return
         player.pause()
         finishSegment(player.currentPosition)
-        anchor = player.currentPosition
         emit("interrupted")
     }
 
@@ -236,13 +233,18 @@ class NarrationService : MediaSessionService() {
     }
 
     private fun finishSegment(position: Long) {
-        segmentStart?.let { start -> record(start, position) }
+        segmentStart?.let { start ->
+            // Pause callbacks and later clock reads can differ by a few milliseconds.
+            // Keep the persisted playhead and the next segment at the same boundary.
+            anchor = maxOf(start, position)
+            record(start, anchor)
+        }
         segmentStart = null
     }
 
     private fun report(cause: String, wasPlaying: Boolean = false): Map<String, Any>? {
         val id = activeId ?: return null
-        val position = player.currentPosition.coerceAtLeast(0)
+        val position = (if (player.isPlaying) player.currentPosition else anchor).coerceAtLeast(0)
         val intervals = closedRanges.map { listOf(it.first, it.last) }.toMutableList()
         segmentStart?.let { if (position > it) intervals.add(listOf(it, position)) }
         return mapOf(
@@ -272,7 +274,6 @@ class NarrationService : MediaSessionService() {
                 emit("started")
             } else {
                 finishSegment(position)
-                anchor = position
                 val cause = when {
                     player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE -> "interrupted"
                     player.playbackState == Player.STATE_BUFFERING -> "buffered"
