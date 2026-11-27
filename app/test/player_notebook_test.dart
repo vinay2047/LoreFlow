@@ -192,6 +192,7 @@ void main() {
       await tapText(tester, 'Recap');
       await tapText(tester, 'Last minute');
       expect(find.text('The map was hidden.'), findsOneWidget);
+      expect(find.text('Last minute · through 0:15'), findsOneWidget);
       await tapText(tester, 'Save');
 
       await tester.pumpAndSettle(const Duration(seconds: 5));
