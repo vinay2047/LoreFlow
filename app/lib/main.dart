@@ -622,25 +622,6 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                       ],
                     ),
                     const SizedBox(height: 20),
-                    if (_playback.hasSkippedAudio)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Story help covers 0:00 to '
-                              '${timeLabel(_playback.cutoffMs)}. '
-                              'Play the skipped audio to include more.',
-                            ),
-                            TextButton(
-                              onPressed: () =>
-                                  _action(() => _help.seek(_playback.cutoffMs)),
-                              child: const Text('Go to skipped audio'),
-                            ),
-                          ],
-                        ),
-                      ),
                     if (_playback.saveFailed)
                       const Text(
                         'Recent progress could not be saved. LoreFlow will retry.',

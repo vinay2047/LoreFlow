@@ -74,7 +74,7 @@ final class HelpSession {
   HelpTurn? get turn {
     final turn = _turn;
     // A five-second auto-seek can temporarily make a completed answer unsafe to show.
-    if (turn?.phase == HelpPhase.result && playback.cutoffMs < turn!.cutoffMs)
+    if (turn?.phase == HelpPhase.result && playback.positionMs < turn!.cutoffMs)
       return null;
     return turn;
   }
@@ -130,10 +130,11 @@ final class HelpSession {
       if (!_current(operation, next)) return;
       final wasPlaying = await playback.pause(forHelp: true);
       if (!_current(operation, next)) return;
+      final position = playback.positionMs;
       next
         ..resume = wasPlaying
-        ..anchorMs = playback.positionMs
-        ..cutoffMs = playback.cutoffMs
+        ..anchorMs = position
+        ..cutoffMs = position
         ..ready = true;
       if (mode != HelpMode.question) {
         await _submit(next);

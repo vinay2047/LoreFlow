@@ -96,8 +96,7 @@ final class PlaybackSession {
   late int positionMs;
 
   Stream<PlaybackCause> get changes => _changes.stream;
-  int get cutoffMs => _history.cutoffAt(positionMs);
-  bool get hasSkippedAudio => cutoffMs < positionMs;
+  int get notebookCutoffMs => _history.cutoffAt(positionMs);
 
   Future<void> open() => _enqueue(() async {
     _accept(await _narration.open(book, id, positionMs));
