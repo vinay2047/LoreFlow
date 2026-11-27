@@ -12,6 +12,7 @@ from service.help_contract import QUESTION, RECENT, HelpRequest, Passage, eligib
 
 SOURCE_BUDGET = 6000
 RANK_LIMIT = 20
+QUESTION_HIT_LIMIT = 5
 SCENE_WINDOW_MS = 90_000
 SCENE_CONTEXT_LIMIT = 8
 # Just below the contribution of a top match in both ranked lists.
@@ -27,7 +28,7 @@ DEICTIC = re.compile(
 )
 QUESTION_START = re.compile(
     r"^(?:who|whose|how|what|why|when|where|which|did|does|is|was|were|has|have|"
-    r"could|would)\b"
+    r"could|would|describe|explain|compare|identify|name)\b"
 )
 WORDS = re.compile(r"[^\W_]+", re.UNICODE)
 
@@ -132,7 +133,7 @@ def _pack_question(
     for passage in ranked:
         if evidence.add(passage):
             hits.append(passage)
-            if len(hits) == 5:
+            if len(hits) == QUESTION_HIT_LIMIT:
                 break
 
     positions = {p.passage_id: index for index, p in enumerate(candidates)}
@@ -205,9 +206,16 @@ def select_evidence(
         len(candidates) >= 2
         and candidates[-2].chapter_id == candidates[-1].chapter_id
         and request.cutoff_ms - candidates[-1].end_ms <= 20_000
-        and QUESTION_START.search(query.casefold())
+        and (request.question.endswith("?") or QUESTION_START.search(query.casefold()))
     ):
         scene = candidates[-1].chapter_id, request.cutoff_ms
     keyword = index.keyword(query, candidates)
     semantic = () if keyword_only else index.semantic(embed_query(query), candidates)
-    return _pack_question(query, candidates, fuse(keyword, semantic, scene=scene), budget, scene)
+    ranked = fuse(keyword, semantic, scene=scene)
+    # Keep the best semantic match when a strong lexical or recency signal
+    # would otherwise fill every slot with passages about a different scene.
+    if semantic and semantic[0] not in ranked[:QUESTION_HIT_LIMIT]:
+        first_slots = ranked[:QUESTION_HIT_LIMIT - 1]
+        remaining = ranked[QUESTION_HIT_LIMIT - 1:]
+        ranked = (*first_slots, semantic[0], *(p for p in remaining if p != semantic[0]))
+    return _pack_question(query, candidates, ranked, budget, scene)

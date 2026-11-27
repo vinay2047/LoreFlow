@@ -110,10 +110,23 @@ class RetrievalTest(unittest.TestCase):
     def test_scene_context_uses_remaining_budget_without_keyword_matches(self):
         rows = [passage(i, f"Utterance {i}.") for i in range(15)]
         vectors = [[1, 0]] * len(rows)
-        excerpts = self.select(rows, vectors, 14_000, "Why did the glass crack?",
-                               keyword_only=True, budget=50)
-        self.assertEqual(excerpts, tuple(rows[11:14]))
-        self.assertLessEqual(sum(len(row.text) for row in excerpts), 50)
+        for question in ("Why did the glass crack?", "Explain the broken glass",
+                         "At the end, why did the glass crack?"):
+            with self.subTest(question=question):
+                excerpts = self.select(rows, vectors, 14_000, question,
+                                       keyword_only=True, budget=50)
+                self.assertEqual(excerpts, tuple(rows[11:14]))
+                self.assertLessEqual(sum(len(row.text) for row in excerpts), 50)
+
+    def test_best_semantic_match_survives_four_stronger_fused_hits(self):
+        paraphrase = passage(0, "A wave of fever swept through the camp.", "opening")
+        lexical = [passage(i, "Malaria was a concern.", f"c{i}") for i in range(1, 7)]
+        rows = [paraphrase, *lexical]
+        vectors = [[1, 0]] + [[0.5, 0.5]] * len(lexical)
+        excerpts = self.select(rows, vectors, 7000, "malaria")
+        self.assertEqual(excerpts, (paraphrase, *lexical[:4]))
+        self.assertEqual(self.select(rows, vectors, 7000, "malaria", keyword_only=True),
+                         tuple(lexical[:5]))
 
     def test_story_recap_samples_opening_middle_recent_and_all_of_small_prefix(self):
         rows = [passage(i, "x" * 200) for i in range(70)]
