@@ -64,6 +64,7 @@ class HelpService:
         self.retrieval_work.add_done_callback(_consume_task)
         evidence = await asyncio.shield(self.retrieval_work)
         timings["retrieval_ms"] = _elapsed(self.clock, started)
+        timings["evidence_count"] = len(evidence)
         deadline.remaining()
         if not evidence:
             return response(request)
@@ -84,6 +85,7 @@ class HelpService:
                     timings["generation_ms"] = _elapsed(self.clock, started)
                 deadline.remaining()
                 outcome, items = read_proposal(proposal, request, evidence)
+                timings["proposal"] = outcome
                 if not items:
                     return response(request)
                 started = self.clock()
@@ -97,9 +99,13 @@ class HelpService:
                     timings["verification_ms"] = _elapsed(self.clock, started)
                 deadline.remaining()
                 if verify_verdict(verdict, len(items)):
+                    timings["verification"] = "supported"
                     return response(request, outcome, items)
+                timings["verification"] = "unsupported"
         except InvalidAnswer:
             deadline.remaining()
+            stage = "verification" if "proposal" in timings else "proposal"
+            timings[stage] = "invalid"
         return response(request)
 
 
