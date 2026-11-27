@@ -1,0 +1,177 @@
+"""Cutoff-scoped ranking and evidence assembly for the help service."""
+
+import math
+import re
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+
+from service.help_contract import QUESTION, RECENT, HelpRequest, Passage, eligible_passages
+
+SOURCE_BUDGET = 6000
+RANK_LIMIT = 20
+FILLERS = frozenset(
+    "a an and are can could did do does for how i in is it me of on please "
+    "tell that the this to was were what when where which who why with would you".split()
+)
+DEICTIC = re.compile(r"\b(?:he|she|they|that|this|it|him|her|them|just now)\b")
+WORDS = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def tokens(text: str) -> list[str]:
+    return WORDS.findall(text.casefold())
+
+
+@dataclass(frozen=True)
+class SearchIndex:
+    rows: dict[str, int]
+    vectors: np.ndarray
+    terms: dict[str, Counter[str]]
+    lengths: dict[str, int]
+
+    @classmethod
+    def from_passages(cls, passages: Sequence[Passage], vectors: np.ndarray):
+        rows = {p.passage_id: number for number, p in enumerate(passages)}
+        terms = {p.passage_id: Counter(tokens(p.text)) for p in passages}
+        return cls(rows, vectors, terms, {key: counts.total() for key, counts in terms.items()})
+
+    def keyword(self, query: str, candidates: Sequence[Passage]) -> tuple[Passage, ...]:
+        query_terms = sorted(set(tokens(query)) - FILLERS)
+        if not candidates or not query_terms:
+            return ()
+        ids = [p.passage_id for p in candidates]
+        average = sum(self.lengths[key] for key in ids) / len(ids)
+        if average == 0:
+            return ()
+        scores = defaultdict(float)
+        for term in query_terms:
+            matches = [(key, self.terms[key][term]) for key in ids if term in self.terms[key]]
+            weight = math.log1p((len(ids) - len(matches) + 0.5) / (len(matches) + 0.5))
+            for key, frequency in matches:
+                length_penalty = 1.2 * (0.25 + 0.75 * self.lengths[key] / average)
+                scores[key] += weight * 2.2 * frequency / (frequency + length_penalty)
+        return _rank((p for p in candidates if p.passage_id in scores), scores)[:RANK_LIMIT]
+
+    def semantic(self, vector: np.ndarray, candidates: Sequence[Passage]) -> tuple[Passage, ...]:
+        if not candidates:
+            return ()
+        ids = [p.passage_id for p in candidates]
+        similarities = self.vectors[[self.rows[key] for key in ids]] @ vector
+        return _rank(candidates, dict(zip(ids, similarities, strict=True)))[:RANK_LIMIT]
+
+
+def story_key(passage: Passage) -> tuple[int, str]:
+    return passage.start_ms, passage.passage_id
+
+
+def _rank(passages, scores) -> tuple[Passage, ...]:
+    return tuple(sorted(passages, key=lambda p: (-scores[p.passage_id], *story_key(p))))
+
+
+def fuse(*rankings: Sequence[Passage]) -> tuple[Passage, ...]:
+    scores = defaultdict(float)
+    passages = {}
+    for ranking in rankings:
+        for rank, passage in enumerate(ranking, 1):
+            scores[passage.passage_id] += 1 / (60 + rank)
+            passages[passage.passage_id] = passage
+    return _rank(passages.values(), scores)
+
+
+class Evidence:
+    def __init__(self, budget: int):
+        self.remaining = budget
+        self.selected: dict[str, Passage] = {}
+
+    def add(self, passage: Passage, limit: int | None = None) -> bool:
+        length = len(passage.text)
+        if passage.passage_id in self.selected or length > self.remaining:
+            return False
+        if limit is not None and length > limit:
+            return False
+        self.selected[passage.passage_id] = passage
+        self.remaining -= length
+        return True
+
+    def in_story_order(self) -> tuple[Passage, ...]:
+        return tuple(sorted(self.selected.values(), key=story_key))
+
+
+def _pack_question(
+    query: str, candidates: Sequence[Passage], ranked: Sequence[Passage],
+    budget: int,
+) -> tuple[Passage, ...]:
+    evidence = Evidence(budget)
+    if DEICTIC.search(query.casefold()):
+        for passage in reversed(candidates[-2:]):
+            evidence.add(passage)
+
+    hits = []
+    for passage in ranked:
+        if evidence.add(passage):
+            hits.append(passage)
+            if len(hits) == 5:
+                break
+
+    positions = {p.passage_id: index for index, p in enumerate(candidates)}
+    for passage in hits:
+        position = positions[passage.passage_id]
+        for neighbor in (position - 1, position + 1):
+            if 0 <= neighbor < len(candidates):
+                candidate = candidates[neighbor]
+                if candidate.chapter_id == passage.chapter_id and evidence.add(candidate):
+                    break
+    return evidence.in_story_order()
+
+
+def _recap(candidates: Sequence[Passage], budget: int, *, recent: bool) -> tuple[Passage, ...]:
+    if sum(len(p.text) for p in candidates) <= budget:
+        return tuple(candidates)
+    evidence = Evidence(budget)
+    if recent:
+        for passage in reversed(candidates):
+            evidence.add(passage)
+        return evidence.in_story_order()
+
+    def pack(passages, limit):
+        for passage in passages:
+            if evidence.add(passage, limit):
+                limit -= len(passage.text)
+            elif passage.passage_id not in evidence.selected:
+                break
+
+    pack(candidates, budget // 4)
+    pack(reversed(candidates), budget // 2)
+    middle = [p for p in candidates if p.passage_id not in evidence.selected]
+    _sample_middle(evidence, middle)
+    return evidence.in_story_order()
+
+
+def _sample_middle(evidence: Evidence, middle: list[Passage]) -> None:
+    lengths = [len(p.text) for p in middle]
+    if not lengths or not evidence.remaining:
+        return
+    count = min(len(lengths), max(1, evidence.remaining * len(lengths) // sum(lengths)))
+    for index in range(count):
+        evidence.add(middle[(2 * index + 1) * len(middle) // (2 * count)])
+    for passage in middle:
+        evidence.add(passage)
+
+
+def select_evidence(
+    request: HelpRequest, index: SearchIndex, embed_query, *,
+    budget: int = SOURCE_BUDGET, keyword_only: bool = False,
+) -> tuple[Passage, ...]:
+    candidates = sorted(eligible_passages(request), key=story_key)
+    if request.mode != QUESTION:
+        return _recap(candidates, budget, recent=request.mode == RECENT)
+    if not candidates:
+        return ()
+    query = request.question
+    if request.clarification:
+        query = f"{query} {request.clarification}"
+    keyword = index.keyword(query, candidates)
+    semantic = () if keyword_only else index.semantic(embed_query(query), candidates)
+    return _pack_question(query, candidates, fuse(keyword, semantic), budget)
