@@ -1,0 +1,206 @@
+"""Private, stateless FastAPI service for audiobook help."""
+
+import asyncio
+import json
+import logging
+import os
+import re
+import time
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from service.answers import (
+    GENERATION_PROMPT, GENERATION_SCHEMA, VERIFICATION_PROMPT, VERIFICATION_SCHEMA,
+    InvalidAnswer, generation_input, read_proposal, response, verification_input, verify_verdict,
+)
+from service.content import Encoder, load_library
+from service.help_contract import HelpRequestError, parse_help_request
+from service.ollama import ModelUnavailable, Ollama
+from service.retrieval import select_evidence
+
+LOG = logging.getLogger("loreflow.help")
+MAX_BODY = 16_384
+SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,100}\Z")
+TIME_LIMIT = 20.0
+
+
+class Deadline:
+    def __init__(self, clock, seconds):
+        self.clock = clock
+        self.start = clock()
+        self.end = self.start + seconds
+
+    def remaining(self):
+        remaining = self.end - self.clock()
+        if remaining <= 0:
+            raise TimeoutError
+        return remaining
+
+
+class HelpService:
+    def __init__(self, library, embed_query, model, *, clock=time.monotonic):
+        self.library = library
+        self.packages = {identity: loaded.package for identity, loaded in library.items()}
+        self.embed_query = embed_query
+        self.model = model
+        self.clock = clock
+        self.model_slot = asyncio.Lock()
+        self.retrieval_work = None
+
+    async def answer(self, body, deadline, timings):
+        deadline.remaining()
+        request = parse_help_request(body, self.packages)
+        loaded = self.library[(request.book_id, request.package_version)]
+        started = self.clock()
+        if self.retrieval_work and not self.retrieval_work.done():
+            raise ModelUnavailable("Retrieval busy")
+        self.retrieval_work = asyncio.create_task(
+            asyncio.to_thread(select_evidence, request, loaded.index, self.embed_query),
+        )
+        self.retrieval_work.add_done_callback(_consume_task)
+        evidence = await asyncio.shield(self.retrieval_work)
+        timings["retrieval_ms"] = _elapsed(self.clock, started)
+        deadline.remaining()
+        if not evidence:
+            return response(request)
+        if self.model_slot.locked():
+            raise ModelUnavailable("Model busy")
+
+        try:
+            async with self.model_slot:
+                started = self.clock()
+                try:
+                    await self.model.check(deadline.remaining())
+                    proposal = await self.model.chat(
+                        GENERATION_PROMPT, generation_input(request, evidence),
+                        GENERATION_SCHEMA, 512, deadline.remaining(),
+                    )
+                finally:
+                    timings["generation_ms"] = _elapsed(self.clock, started)
+                deadline.remaining()
+                outcome, items = read_proposal(proposal, request, evidence)
+                if not items:
+                    return response(request)
+                started = self.clock()
+                try:
+                    verdict = await self.model.chat(
+                        VERIFICATION_PROMPT, verification_input(request, evidence, outcome, items),
+                        VERIFICATION_SCHEMA, 160, deadline.remaining(),
+                    )
+                finally:
+                    timings["verification_ms"] = _elapsed(self.clock, started)
+                deadline.remaining()
+                if verify_verdict(verdict, len(items)):
+                    return response(request, outcome, items)
+        except InvalidAnswer:
+            deadline.remaining()
+        return response(request)
+
+
+def _elapsed(clock, start):
+    return round((clock() - start) * 1000)
+
+
+def _consume_task(task):
+    with suppress(asyncio.CancelledError):
+        task.exception()
+
+
+async def _disconnected(request: Request):
+    while not await request.is_disconnected():
+        await asyncio.sleep(0.05)
+
+
+async def _read_body(request):
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BODY:
+            raise HelpRequestError(422, "Request too large")
+        data.extend(chunk)
+    try:
+        decoded = json.loads(data)
+        json.dumps(decoded, ensure_ascii=False).encode("utf-8")
+        return decoded
+    except (ValueError, RecursionError):
+        raise HelpRequestError(422, "Invalid JSON") from None
+
+
+def create_app(service=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        if service is not None:
+            app.state.help_service = service
+            yield
+            return
+        revision = os.environ["LOREFLOW_ENCODER_REVISION"]
+        library = load_library(Path(os.environ["LOREFLOW_PACKAGE_ROOT"]), revision)
+        encoder = Encoder(revision, local_files_only=True)
+        model_name = os.environ.get("LOREFLOW_OLLAMA_MODEL", "qwen3:4b")
+        model_digest = os.environ["LOREFLOW_OLLAMA_DIGEST"]
+        if not re.fullmatch(r"[0-9a-f]{64}", model_digest):
+            raise ValueError("LOREFLOW_OLLAMA_DIGEST must be an exact model digest")
+        async with httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False) as client:
+            app.state.help_service = HelpService(library, encoder.query, Ollama(client, model_name, model_digest))
+            yield
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.post("/v1/help")
+    async def help_endpoint(request: Request):
+        worker = request.app.state.help_service
+        deadline = Deadline(worker.clock, TIME_LIMIT)
+        timings = {}
+        body = None
+        task = disconnected = None
+        status = 500
+        outcome = "error"
+        try:
+            async with asyncio.timeout(deadline.remaining()):
+                body = await _read_body(request)
+            task = asyncio.create_task(worker.answer(body, deadline, timings))
+            task.add_done_callback(_consume_task)
+            disconnected = asyncio.create_task(_disconnected(request))
+            disconnected.add_done_callback(_consume_task)
+            done, _ = await asyncio.wait(
+                (task, disconnected), timeout=deadline.remaining(),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if disconnected in done:
+                status = 499
+                return JSONResponse({"detail": "Request disconnected"}, status_code=status)
+            if task not in done:
+                raise TimeoutError
+            result = task.result()
+            deadline.remaining()
+            reply = JSONResponse(result)
+            status, outcome = 200, result["outcome"]
+            return reply
+        except HelpRequestError as error:
+            status = error.status
+            return JSONResponse({"detail": str(error)}, status_code=status)
+        except ModelUnavailable:
+            status = 503
+            return JSONResponse({"detail": "Help is busy or unavailable"}, status_code=status)
+        except TimeoutError:
+            status = 504
+            return JSONResponse({"detail": "Help request timed out"}, status_code=status)
+        except Exception:
+            status = 500
+            return JSONResponse({"detail": "Help could not be completed"}, status_code=status)
+        finally:
+            for pending in (task, disconnected):
+                if pending and not pending.done():
+                    pending.cancel()
+            request_id = body.get("request_id") if isinstance(body, dict) else None
+            safe_id = request_id if isinstance(request_id, str) and SAFE_ID.fullmatch(request_id) else "-"
+            identity = (body.get("book_id"), body.get("package_version")) if isinstance(body, dict) else None
+            version = identity[1] if identity and all(isinstance(part, str) for part in identity) and identity in worker.library else "-"
+            LOG.info("request_id=%s package_version=%s model=%s status=%s outcome=%s elapsed_ms=%s stages=%s",
+                     safe_id, version, getattr(worker.model, "revision", "-"), status, outcome,
+                     _elapsed(worker.clock, deadline.start), timings)
+
+    return app
