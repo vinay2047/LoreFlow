@@ -136,6 +136,35 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(neutral.json()["text"], NEUTRAL_TEXT)
         self.assertEqual(self.model.calls, [])
 
+    async def test_actual_purpose_requires_established_evidence(self):
+        story = (
+            Passage("claim", "opening", 0, 500, 'Mara said, "We use the press to make clay bricks."'),
+            Passage("rebuttal", "closing", 600, 1000, "Mara lied about the machine's use."),
+            Passage("reveal", "closing", 3000, 4000, "The press stamped the gang's counterfeit coins."),
+        )
+        self.service = HelpService(
+            {("sample", "v1"): loaded("sample-hash", *story)},
+            lambda text: np.array([1.0]), self.model,
+        )
+        self.model.gen = proposal("The press makes clay bricks.", "We use the press to make clay bricks.",
+                                  "claim")
+        body = BODY | {"question": "What were they actually using the press for?"}
+        async with self.client() as client:
+            self.model.verdict = {"evidence_status": "disputed"}
+            before = (await client.post("/v1/help", json=body)).json()
+            self.assertEqual(before["outcome"], "insufficient_evidence")
+            self.assertEqual(before["sources"], [])
+            data = self.model.calls[-1][1]
+            self.assertEqual(data["potential_rebuttals"], {"rebuttal": story[1].text})
+            self.assertNotIn("reveal", json.dumps(data))
+
+            self.model.gen = proposal("The press stamped counterfeit coins.",
+                                      f"'{story[2].text}'", "reveal")
+            self.model.verdict = {"evidence_status": "established"}
+            after = (await client.post("/v1/help", json=body | {"cutoff_ms": 4000})).json()
+            self.assertEqual(after["outcome"], "answer")
+            self.assertEqual([source["passage_id"] for source in after["sources"]], ["reveal"])
+
     async def test_unnamed_exchange_cannot_use_an_old_unrelated_dialogue(self):
         early = Passage("p1", "chapter", 0, 2000, 'He told her, "Wait for me."')
         self.service = HelpService({
