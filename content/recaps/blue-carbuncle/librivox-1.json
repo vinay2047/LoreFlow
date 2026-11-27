@@ -1,0 +1,24 @@
+{
+  "manifest_fingerprint": "fdb7163707624467f3d5dedf5c6bb5c5bc6307ff04efa83b39b05ef2ac6335d4",
+  "events": [
+    {"text": "The narrator called on Sherlock Holmes after Christmas.", "source_ids": ["s0001"]},
+    {"text": "A battered hat hung on a chair, with tools nearby suggesting it was being examined.", "source_ids": ["s0003", "s0004"]},
+    {"text": "Peterson saw a man carrying a goose along Tottenham Court Road.", "source_ids": ["s0028", "s0029"]},
+    {"text": "Peterson brought the hat and goose in on Christmas morning.", "source_ids": ["s0037", "s0038"], "role": "setup"},
+    {"text": "Holmes continued drawing conclusions about the hat's owner.", "source_ids": ["s0068", "s0069", "s0070"]},
+    {"text": "A blue stone turned up in the goose's crop.", "source_ids": ["s0113", "s0120", "s0121"], "role": "turn"},
+    {"text": "John Horner, a plumber, was accused of taking a jewel from a lady's jewel-case.", "source_ids": ["s0141"]},
+    {"text": "The goose was traced back to Henry Baker, the man with the battered hat.", "source_ids": ["s0159"]},
+    {"text": "A speaker planned to lock something in a strong box and notify the Countess.", "source_ids": ["s0193"]},
+    {"text": "Baker confirmed that the hat was his.", "source_ids": ["s0214", "s0215"]},
+    {"text": "Baker was happy to accept a replacement goose.", "source_ids": ["s0231", "s0232"]},
+    {"text": "The geese came from a salesman in Covent Garden.", "source_ids": ["s0264", "s0267"]},
+    {"text": "Holmes turned to the indicated page of the ledger.", "source_ids": ["s0337", "s0338"]},
+    {"text": "The stranger gave a false name, then told Holmes his real name was James Ryder.", "source_ids": ["s0392", "s0393", "s0396"], "role": "turn"},
+    {"text": "Holmes unlocked his strong box and showed Ryder the blue carbuncle.", "source_ids": ["s0422", "s0423"], "role": "turn"},
+    {"text": "Ryder said he wanted to get away with the stone before the police searched him.", "source_ids": ["s0466", "s0467", "s0468"]},
+    {"text": "Ryder said the goose that swallowed the stone escaped into the flock.", "source_ids": ["s0466", "s0467", "s0487", "s0489"], "role": "turn"},
+    {"text": "The goose was opened, but there was no sign of the stone.", "source_ids": ["s0506", "s0507"]},
+    {"text": "Holmes expected the case against Horner to collapse.", "source_ids": ["s0536", "s0537"]}
+  ]
+}

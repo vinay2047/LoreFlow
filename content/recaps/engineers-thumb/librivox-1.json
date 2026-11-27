@@ -1,0 +1,23 @@
+{
+  "manifest_fingerprint": "6ea410aa207fd6764a5850a8e7d7c7feb8e2c60dc18ad91e8ab086eb22985738",
+  "events": [
+    {"text": "The narrator named Hatherley's thumb as one of two cases he brought to Holmes.", "source_ids": ["s0001"]},
+    {"text": "Two men from Paddington were waiting in the doctor's consulting room.", "source_ids": ["s0009"]},
+    {"text": "The patient asked the doctor to examine the wound where his thumb had been.", "source_ids": ["s0045", "s0048"], "role": "setup"},
+    {"text": "Colonel Lysander Stark paid Hatherley a visit.", "source_ids": ["s0107", "s0108", "s0113"]},
+    {"text": "Hatherley was offered a commission on the condition of absolute secrecy.", "source_ids": ["s0119", "s0123", "s0124"], "role": "turn"},
+    {"text": "Hatherley heard the explanation that a hydraulic press compressed fuller's-earth into bricks.", "source_ids": ["s0191", "s0192", "s0193"]},
+    {"text": "Hatherley set off from Paddington and kept the commission secret.", "source_ids": ["s0204"]},
+    {"text": "When the carriage stopped, Colonel Stark pulled Hatherley into a porch.", "source_ids": ["s0227", "s0228"]},
+    {"text": "A woman appeared with a lamp, and Stark whispered to her before pushing her back.", "source_ids": ["s0233", "s0236"]},
+    {"text": "A woman urgently warned Hatherley to leave before it was too late.", "source_ids": ["s0263", "s0264"], "role": "turn"},
+    {"text": "Hatherley examined the hydraulic press after being shown the chamber beneath its piston.", "source_ids": ["s0295", "s0296", "s0300"]},
+    {"text": "The chamber's ceiling descended as Hatherley struggled to open the door.", "source_ids": ["s0326", "s0327"]},
+    {"text": "A panel opened, and Hatherley scrambled through just before the press closed.", "source_ids": ["s0335", "s0337", "s0338"], "role": "turn"},
+    {"text": "A blow sent Hatherley falling from the window sill, and he found his thumb severed.", "source_ids": ["s0367", "s0368", "s0369", "s0372"]},
+    {"text": "Holmes showed the group a newspaper advertisement about someone who had disappeared.", "source_ids": ["s0395", "s0396", "s0397", "s0399"]},
+    {"text": "Holmes identified the gang as counterfeiters who used the press to form their coin metal.", "source_ids": ["s0449", "s0450", "s0452"], "role": "turn"},
+    {"text": "Hatherley recognized the upstairs window he had escaped through.", "source_ids": ["s0469", "s0471"]},
+    {"text": "The engineer said he had lost his thumb and a fifty-guinea fee.", "source_ids": ["s0483", "s0484"]}
+  ]
+}

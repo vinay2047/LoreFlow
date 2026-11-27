@@ -20,8 +20,9 @@ from service.answers import (
     verify_fact, verify_verdict,
 )
 from service.content import Encoder, load_library
-from service.help_contract import HelpRequestError, parse_help_request
+from service.help_contract import QUESTION, HelpRequestError, parse_help_request
 from service.ollama import ModelUnavailable, Ollama
+from service.recap import load_reviewed_recaps, reviewed_points
 from service.retrieval import select_evidence
 
 LOG = logging.getLogger("loreflow.help")
@@ -44,11 +45,12 @@ class Deadline:
 
 
 class HelpService:
-    def __init__(self, library, embed_query, model, *, clock=time.monotonic):
+    def __init__(self, library, embed_query, model, *, reviewed_recaps=None, clock=time.monotonic):
         self.library = library
         self.packages = {identity: loaded.package for identity, loaded in library.items()}
         self.embed_query = embed_query
         self.model = model
+        self.reviewed_recaps = reviewed_recaps if reviewed_recaps is not None else {}
         self.clock = clock
         self.model_slot = asyncio.Lock()
         self.retrieval_work = None
@@ -56,7 +58,13 @@ class HelpService:
     async def answer(self, body, deadline, timings):
         deadline.remaining()
         request = parse_help_request(body, self.packages)
-        loaded = self.library[(request.book_id, request.package_version)]
+        book = request.book_id, request.package_version
+        loaded = self.library[book]
+        if request.mode != QUESTION and book in self.reviewed_recaps:
+            points = reviewed_points(self.reviewed_recaps[book], request)
+            if points:
+                timings["reviewed_points"] = len(points)
+                return response(request, "answer", points)
         started = self.clock()
         if self.retrieval_work and not self.retrieval_work.done():
             raise ModelUnavailable("Retrieval busy")
@@ -158,13 +166,16 @@ def create_app(service=None):
             return
         revision = os.environ["LOREFLOW_ENCODER_REVISION"]
         library = load_library(Path(os.environ["LOREFLOW_PACKAGE_ROOT"]), revision)
+        default_recaps = Path(__file__).resolve().parent.parent / "content" / "recaps"
+        reviewed_recaps = load_reviewed_recaps(Path(os.environ.get("LOREFLOW_RECAP_ROOT", default_recaps)), library)
         encoder = Encoder(revision, local_files_only=True)
         model_name = os.environ.get("LOREFLOW_OLLAMA_MODEL", "qwen3:4b")
         model_digest = os.environ["LOREFLOW_OLLAMA_DIGEST"]
         if not re.fullmatch(r"[0-9a-f]{64}", model_digest):
             raise ValueError("LOREFLOW_OLLAMA_DIGEST must be an exact model digest")
         async with httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False) as client:
-            app.state.help_service = HelpService(library, encoder.query, Ollama(client, model_name, model_digest))
+            app.state.help_service = HelpService(library, encoder.query, Ollama(client, model_name, model_digest),
+                                                 reviewed_recaps=reviewed_recaps)
             yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
