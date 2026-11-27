@@ -45,6 +45,28 @@ export LOREFLOW_OLLAMA_DIGEST=500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c249
 .venv/bin/python -m service
 ```
 
+Start Kokoro in a second terminal for spoken answers and recaps. The voice worker runs locally in its own Python 3.12 environment. It uses the George preset and leaves the audiobook recordings and citation timestamps intact. [Kokoro ONNX model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0)
+
+```sh
+export LOREFLOW_KOKORO_DIR="${LOREFLOW_KOKORO_DIR:-$HOME/.cache/loreflow/kokoro}"
+mkdir -p "$LOREFLOW_KOKORO_DIR"
+uv venv --python 3.12 "$LOREFLOW_KOKORO_DIR/.venv"
+uv pip install --python "$LOREFLOW_KOKORO_DIR/.venv/bin/python" -r service/requirements-kokoro.txt
+
+for asset in kokoro-v1.0.int8.onnx voices-v1.0.bin; do
+  curl -fL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/$asset" \
+    -o "$LOREFLOW_KOKORO_DIR/$asset"
+done
+(
+  cd "$LOREFLOW_KOKORO_DIR" && shasum -a 256 -c <<'SHA256'
+6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb  kokoro-v1.0.int8.onnx
+bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  voices-v1.0.bin
+SHA256
+)
+"$LOREFLOW_KOKORO_DIR/.venv/bin/python" -m service.kokoro_speech \
+  "$LOREFLOW_KOKORO_DIR/kokoro-v1.0.int8.onnx" "$LOREFLOW_KOKORO_DIR/voices-v1.0.bin"
+```
+
 Start an Android 12 or newer virtual device in Android Studio Device Manager. Use the emulator ID from `flutter devices` to launch the Flutter app.
 
 ```sh
@@ -54,7 +76,7 @@ flutter devices
 flutter run -d <emulator-id>
 ```
 
-The emulator connects to the laptop's loopback service at `http://10.0.2.2:8000`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. For an optional spoken turn, enable host microphone input in the emulator's Extended Controls and check that the virtual device has on-device English recognition and an offline English voice. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
+The emulator connects to the laptop's answer service at `http://10.0.2.2:8000` and its Kokoro worker at `http://10.0.2.2:8002`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. Kokoro reads checked responses from typed or spoken questions. If Kokoro is unavailable or takes more than two seconds to return audio, the app tries the installed offline Android voice. For optional microphone input, enable host microphone input in the emulator's Extended Controls and check that the device has on-device English recognition. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
 
 ## Run the checks
 

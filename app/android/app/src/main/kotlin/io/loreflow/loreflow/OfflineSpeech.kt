@@ -5,6 +5,8 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaDataSource
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +15,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import java.io.IOException
 import java.util.Locale
 
 class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
@@ -41,7 +45,9 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
     private var deadline: Runnable? = null
     private var utterance: Pair<String, (Boolean) -> Unit>? = null
     private var speechDeadline: Runnable? = null
+    private var preparationDeadline: Runnable? = null
     private var engine: TextToSpeech? = null
+    private var companionPlayer: MediaPlayer? = null
     private var ready = false
 
     init {
@@ -82,8 +88,11 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
         if (voice == null || tts.setVoice(voice) != TextToSpeech.SUCCESS) return
         tts.setAudioAttributes(audioAttributes)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String) = Unit
+            override fun onStart(utteranceId: String) {
+                Log.d("LoreFlowSpeech", "Android offline playback started")
+            }
             override fun onDone(utteranceId: String) {
+                Log.d("LoreFlowSpeech", "Android offline playback completed")
                 handler.post { finishSpeech(utteranceId, true) }
             }
             @Deprecated("Android compatibility callback")
@@ -164,28 +173,92 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
         complete?.invoke(text)
     }
 
-    fun speak(id: String, text: String, complete: (Boolean) -> Unit) {
-        if (!ready || !ensureFocus()) {
+    fun speak(id: String, text: String, waveform: ByteArray?, complete: (Boolean) -> Unit) {
+        if ((waveform == null && !ready) || !ensureFocus()) {
             complete(false)
             return
         }
         utterance?.first?.let { finishSpeech(it, false) }
+        engine?.stop()
         utterance = id to complete
         speechDeadline = Runnable {
             finishSpeech(id, false)
             engine?.stop()
         }.also { handler.postDelayed(it, 30_000) }
-        if (engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+        if (waveform == null) speakOnDevice(id, text) else playCompanion(id, text, waveform)
+    }
+
+    private fun speakOnDevice(id: String, text: String) {
+        if (!ready || engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
             finishSpeech(id, false)
         }
+    }
+
+    private fun playCompanion(id: String, text: String, waveform: ByteArray) {
+        val player = try {
+            MediaPlayer()
+        } catch (_: RuntimeException) {
+            speakOnDevice(id, text)
+            return
+        }
+        companionPlayer = player
+        var started = false
+        fun fallback() {
+            if (companionPlayer !== player) return
+            clearPreparationDeadline()
+            companionPlayer = null
+            player.release()
+            if (started) finishSpeech(id, false) else speakOnDevice(id, text)
+        }
+        try {
+            player.setAudioAttributes(audioAttributes)
+            player.setDataSource(WaveDataSource(waveform))
+            player.setOnPreparedListener {
+                if (companionPlayer === player) {
+                    clearPreparationDeadline()
+                    try {
+                        player.start()
+                        started = true
+                        Log.d("LoreFlowSpeech", "Kokoro playback started")
+                    } catch (_: IllegalStateException) {
+                        fallback()
+                    }
+                }
+            }
+            player.setOnCompletionListener {
+                if (companionPlayer === player) {
+                    Log.d("LoreFlowSpeech", "Kokoro playback completed")
+                    finishSpeech(id, true)
+                }
+            }
+            player.setOnErrorListener { _, _, _ ->
+                fallback()
+                true
+            }
+            preparationDeadline = Runnable { fallback() }.also { handler.postDelayed(it, 750) }
+            player.prepareAsync()
+        } catch (_: RuntimeException) {
+            fallback()
+        } catch (_: IOException) {
+            fallback()
+        }
+    }
+
+    private fun clearPreparationDeadline() {
+        preparationDeadline?.let(handler::removeCallbacks)
+        preparationDeadline = null
     }
 
     private fun finishSpeech(id: String, success: Boolean) {
         val pending = utterance ?: return
         if (pending.first != id) return
+        clearPreparationDeadline()
         speechDeadline?.let(handler::removeCallbacks)
         speechDeadline = null
         utterance = null
+        val player = companionPlayer
+        companionPlayer = null
+        player?.release()
         pending.second(success)
     }
 
@@ -212,4 +285,18 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
         engine?.shutdown()
         engine = null
     }
+}
+
+private class WaveDataSource(private val waveform: ByteArray) : MediaDataSource() {
+    override fun getSize(): Long = waveform.size.toLong()
+
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (position < 0 || position >= waveform.size) return -1
+        val start = position.toInt()
+        val length = minOf(size, waveform.size - start)
+        waveform.copyInto(buffer, offset, start, start + length)
+        return length
+    }
+
+    override fun close() = Unit
 }

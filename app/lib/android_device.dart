@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'help_session.dart';
@@ -6,8 +12,17 @@ import 'playback.dart';
 import 'played_history.dart';
 
 final class AndroidDevice implements Narration, PhoneSpeech {
+  AndroidDevice({Uri? kokoroEndpoint})
+    : _kokoroEndpoint =
+          kokoroEndpoint ??
+          (kDebugMode ? Uri.parse('http://10.0.2.2:8002/v1/speech') : null);
+
   static const _device = MethodChannel('io.loreflow/device');
   static const _playback = EventChannel('io.loreflow/device/playback');
+  static const _maxSpeechBytes = 1500000;
+
+  final Uri? _kokoroEndpoint;
+  HttpClient? _pendingVoice;
 
   @override
   late final Stream<PlaybackReport> events = _playback
@@ -88,15 +103,70 @@ final class AndroidDevice implements Narration, PhoneSpeech {
     String playerSession,
     String utteranceId,
     String text,
-  ) async =>
-      await _device.invokeMethod<bool>('speak', {
-        'sessionId': playerSession,
-        'utteranceId': utteranceId,
-        'text': text,
-      }) ??
-      false;
+  ) async {
+    Uint8List? audio;
+    if (_kokoroEndpoint case final endpoint?) {
+      _pendingVoice?.close(force: true);
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(milliseconds: 350)
+        ..findProxy = (_) => 'DIRECT';
+      _pendingVoice = client;
+      try {
+        audio = await _readVoice(
+          client,
+          endpoint,
+          text,
+        ).timeout(const Duration(seconds: 2));
+      } on IOException {
+        // Android's local voice remains available when Kokoro is unreachable.
+      } on TimeoutException {
+        // Fall back rather than leaving narration paused indefinitely.
+      } finally {
+        client.close(force: true);
+      }
+      if (!identical(_pendingVoice, client)) return false;
+      _pendingVoice = null;
+    }
+    return await _device.invokeMethod<bool>('speak', {
+          'sessionId': playerSession,
+          'utteranceId': utteranceId,
+          'text': text,
+          if (audio != null) 'waveform': audio,
+        }) ??
+        false;
+  }
+
+  Future<Uint8List?> _readVoice(
+    HttpClient client,
+    Uri endpoint,
+    String text,
+  ) async {
+    final body = utf8.encode(jsonEncode({'text': text}));
+    final request = await client.postUrl(endpoint);
+    request.followRedirects = false;
+    request.headers.contentType = ContentType.json;
+    request.contentLength = body.length;
+    request.add(body);
+    final response = await request.close();
+    if (response.statusCode != HttpStatus.ok ||
+        response.headers.contentType?.mimeType != 'audio/wav' ||
+        response.contentLength < 44 ||
+        response.contentLength > _maxSpeechBytes) {
+      return null;
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response) {
+      if (bytes.length + chunk.length > response.contentLength) return null;
+      bytes.add(chunk);
+    }
+    return bytes.length == response.contentLength ? bytes.takeBytes() : null;
+  }
 
   @override
-  Future<void> cancel({bool keepFocus = false}) =>
-      _device.invokeMethod<void>('cancelSpeech', {'keepFocus': keepFocus});
+  Future<void> cancel({bool keepFocus = false}) {
+    final client = _pendingVoice;
+    _pendingVoice = null;
+    client?.close(force: true);
+    return _device.invokeMethod<void>('cancelSpeech', {'keepFocus': keepFocus});
+  }
 }
