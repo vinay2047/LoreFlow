@@ -24,10 +24,12 @@ BODY = {
 }
 
 
-def proposal(text="Mara shelved it.", quotation=FIRST.text, passage_id=FIRST.passage_id):
-    return {"outcome": "answer", "items": [
-        {"text": text, "quotations": [{"passage_id": passage_id, "text": quotation}]},
-    ]}
+def item(text, quotation=FIRST.text, passage_id=FIRST.passage_id):
+    return {"text": text, "quotations": [{"passage_id": passage_id, "text": quotation}]}
+
+
+def proposal(text="Mara shelved it.", quotation=FIRST.text, passage_id=FIRST.passage_id, *, choices=True):
+    return {"claims": [item(text, quotation, passage_id)]} | ({"choices": []} if choices else {})
 
 
 def loaded(fingerprint, *passages):
@@ -106,6 +108,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
                 (proposal(), "malformed verifier output", 2),
                 (proposal(), '{"supported":[false],"supported":[true]}', 2),
                 ("malformed generator output", {}, 1),
+                (proposal() | {"choices": [item("Mara"), item("red map")]}, {}, 1),
                 (proposal("Mara shelved it. " + chr(0xd800)), {}, 1),
             ):
                 with self.subTest(content=content, verdict=verdict):
@@ -132,8 +135,8 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_clarification_options_use_verified_ids_and_end_after_one_followup(self):
         self.model.gen = {
-            "outcome": "clarify",
-            "items": [proposal("Mara")["items"][0], proposal("red map")["items"][0]],
+            "claims": [],
+            "choices": [item("Mara"), item("red map")],
         }
         self.model.verdict = {"supported": [True, True]}
         async with self.client() as client:
@@ -148,15 +151,16 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.model.calls[0][1]["question"], BODY["question"])
             self.assertEqual(self.model.calls[0][1]["clarification"], "Mara")
             self.assertEqual(len(self.model.calls), 1)
+            self.assertNotIn("leave choices empty", self.model.calls[0][0])
 
     async def test_quick_definition_explains_the_cited_term(self):
         query = BODY | {"question": 'What does "shelved" mean here?'}
         async with self.client() as client:
-            self.model.gen = proposal("Shelved the red map.")
+            self.model.gen = proposal("Shelved the red map.", choices=False)
             self.assertEqual((await client.post("/v1/help", json=query)).json()["text"], NEUTRAL_TEXT)
             self.assertEqual(len(self.model.calls), 1)
             self.model.calls.clear()
-            self.model.gen = proposal("Put on a shelf.", "Mara shelved the red map.")
+            self.model.gen = proposal("Put on a shelf.", choices=False)
             result = (await client.post("/v1/help", json=query)).json()
             self.assertEqual(result["text"], "Put on a shelf.")
             self.assertEqual(self.model.calls[0][1]["term"], "shelved")
@@ -169,8 +173,8 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result["text"], "Put on a shelf.")
 
             self.model.gen = {
-                "outcome": "clarify",
-                "items": [proposal("Mara")["items"][0], proposal("red map")["items"][0]],
+                "claims": [],
+                "choices": [item("Mara"), item("red map")],
             }
             self.model.verdict = {"supported": [True, True]}
             self.assertEqual((await client.post("/v1/help", json=query)).json()["text"], NEUTRAL_TEXT)
