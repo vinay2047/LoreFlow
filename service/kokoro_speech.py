@@ -15,11 +15,13 @@ VOICE = "bm_george"
 MAX_BODY = 8192
 MAX_TEXT = 1000
 MAX_AUDIO = 1_500_000
+PLAYBACK_LEAD_IN_MS = 500
 
 
 def wav_bytes(samples, sample_rate):
     samples = np.asarray(samples)
-    if (samples.ndim != 1 or not samples.size or samples.size * 2 + 44 > MAX_AUDIO
+    lead_in_frames = sample_rate * PLAYBACK_LEAD_IN_MS // 1000
+    if (samples.ndim != 1 or not samples.size or (samples.size + lead_in_frames) * 2 + 44 > MAX_AUDIO
             or not np.isfinite(samples).all()):
         raise ValueError("Unexpected speech audio")
     pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
@@ -28,6 +30,8 @@ def wav_bytes(samples, sample_rate):
         wav.setnchannels(1)
         wav.setsampwidth(2)
         wav.setframerate(sample_rate)
+        # Start the audio route before it has to carry the first word.
+        wav.writeframesraw(bytes(lead_in_frames * 2))
         wav.writeframes(pcm)
     return target.getvalue()
 
