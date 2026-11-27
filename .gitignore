@@ -1,0 +1,12 @@
+.DS_Store
+.dart_tool/
+__pycache__/
+/LoreFlow/
+/LoreFlow Innovation.pdf
+.venv/
+/content/generated/
+/app/assets/library/
+/app/build/
+/app/android/key.properties
+*.jks
+*.keystore
