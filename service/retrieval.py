@@ -12,11 +12,23 @@ from service.help_contract import QUESTION, RECENT, HelpRequest, Passage, eligib
 
 SOURCE_BUDGET = 6000
 RANK_LIMIT = 20
+SCENE_WINDOW_MS = 90_000
+SCENE_CONTEXT_LIMIT = 8
+# Just below the contribution of a top match in both ranked lists.
+SCENE_RECENCY_WEIGHT = 0.029
 FILLERS = frozenset(
     "a an and are can could did do does for how i in is it me of on please "
-    "tell that the this to was were what when where which who why with would you".split()
+    "tell that the this to was were what when where which who why with would you "
+    "he she they him her them his their its we us our my your s t d".split()
 )
-DEICTIC = re.compile(r"\b(?:he|she|they|that|this|it|him|her|them|just now)\b")
+DEICTIC = re.compile(
+    r"\b(?:he|she|they|that|this|it|him|her|them|his|its|their|here|there|"
+    r"now|just now|recently)\b"
+)
+QUESTION_START = re.compile(
+    r"^(?:who|whose|how|what|why|when|where|which|did|does|is|was|were|has|have|"
+    r"could|would)\b"
+)
 WORDS = re.compile(r"[^\W_]+", re.UNICODE)
 
 
@@ -70,13 +82,21 @@ def _rank(passages, scores) -> tuple[Passage, ...]:
     return tuple(sorted(passages, key=lambda p: (-scores[p.passage_id], *story_key(p))))
 
 
-def fuse(*rankings: Sequence[Passage]) -> tuple[Passage, ...]:
+def fuse(
+    *rankings: Sequence[Passage], scene: tuple[str, int] | None = None,
+) -> tuple[Passage, ...]:
     scores = defaultdict(float)
     passages = {}
     for ranking in rankings:
         for rank, passage in enumerate(ranking, 1):
             scores[passage.passage_id] += 1 / (60 + rank)
             passages[passage.passage_id] = passage
+    if scene:
+        chapter, cutoff = scene
+        for passage in passages.values():
+            age = cutoff - passage.end_ms
+            if passage.chapter_id == chapter and 0 <= age < SCENE_WINDOW_MS:
+                scores[passage.passage_id] += SCENE_RECENCY_WEIGHT * (1 - age / SCENE_WINDOW_MS)
     return _rank(passages.values(), scores)
 
 
@@ -101,10 +121,10 @@ class Evidence:
 
 def _pack_question(
     query: str, candidates: Sequence[Passage], ranked: Sequence[Passage],
-    budget: int,
+    budget: int, scene: tuple[str, int] | None,
 ) -> tuple[Passage, ...]:
     evidence = Evidence(budget)
-    if DEICTIC.search(query.casefold()):
+    if scene or DEICTIC.search(query.casefold()):
         for passage in reversed(candidates[-2:]):
             evidence.add(passage)
 
@@ -123,6 +143,14 @@ def _pack_question(
                 candidate = candidates[neighbor]
                 if candidate.chapter_id == passage.chapter_id and evidence.add(candidate):
                     break
+    # Terse replies often need the question or speaker from the same exchange.
+    # Spend only remaining space after ranked hits and their neighbors.
+    if scene:
+        chapter, cutoff = scene
+        for passage in reversed(candidates[-SCENE_CONTEXT_LIMIT:-2]):
+            if passage.chapter_id != chapter or cutoff - passage.end_ms > SCENE_WINDOW_MS:
+                break
+            evidence.add(passage)
     return evidence.in_story_order()
 
 
@@ -172,6 +200,14 @@ def select_evidence(
     query = request.question
     if request.clarification:
         query = f"{query} {request.clarification}"
+    scene = None
+    if (
+        len(candidates) >= 2
+        and candidates[-2].chapter_id == candidates[-1].chapter_id
+        and request.cutoff_ms - candidates[-1].end_ms <= 20_000
+        and QUESTION_START.search(query.casefold())
+    ):
+        scene = candidates[-1].chapter_id, request.cutoff_ms
     keyword = index.keyword(query, candidates)
     semantic = () if keyword_only else index.semantic(embed_query(query), candidates)
-    return _pack_question(query, candidates, fuse(keyword, semantic), budget)
+    return _pack_question(query, candidates, fuse(keyword, semantic, scene=scene), budget, scene)
