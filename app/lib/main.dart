@@ -783,6 +783,8 @@ class _HelpPanelState extends State<_HelpPanel> {
                 child: TextField(
                   controller: _question,
                   decoration: const InputDecoration(labelText: 'Your question'),
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: help.submitText,
                   minLines: 1,
                   maxLines: 4,
                   maxLength: 1000,
