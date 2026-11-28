@@ -14,7 +14,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from service.answers import (
-    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, InvalidAnswer, cited_addressees, definition_term,
+    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, InvalidAnswer, cited_addressees, definition_pattern,
+    definition_term,
     fact_verification_input, generation_input, generation_policy, named_speaker, needs_fact_check,
     needs_speaker_check, read_proposal, response, verification_input, verification_policy,
     verify_fact, verify_verdict,
@@ -78,6 +79,11 @@ class HelpService:
         deadline.remaining()
         if not evidence:
             return response(request)
+        term = definition_term(request)
+        if term:
+            pattern = definition_pattern(term)
+            if not any(pattern.search(passage.text) for passage in evidence):
+                return response(request)
         if self.model_slot.locked():
             raise ModelUnavailable("Model busy")
 
@@ -109,7 +115,7 @@ class HelpService:
                         prompt, schema = verification_policy(
                             len(items), check_speaker=check_speaker,
                             check_direct_answer=(request.mode == QUESTION and outcome == "answer"
-                                                 and not definition_term(request)),
+                                                 and not term),
                         )
                         data = verification_input(request, evidence, outcome, items,
                                                   check_speaker=check_speaker)

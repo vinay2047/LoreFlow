@@ -270,6 +270,16 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
                 result = await client.post("/v1/help", json=query | {"question": question})
                 self.assertEqual(result.json()["text"], "Mara shelved it.")
 
+    async def test_definition_without_an_eligible_occurrence_does_not_call_model(self):
+        async with self.client() as client:
+            for term in ("stolen", "burned", "mapmaker"):
+                with self.subTest(term=term):
+                    query = BODY | {"question": f"What does {term} mean here?"}
+                    response = await client.post("/v1/help", json=query)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json()["text"], NEUTRAL_TEXT)
+            self.assertEqual(self.model.calls, [])
+
     async def test_mock_clock_enforces_whole_request_budget_in_each_stage(self):
         async with self.client() as client:
             for stage in ("retrieval", "check", "generation", "verification"):
