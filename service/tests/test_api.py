@@ -32,9 +32,9 @@ def proposal(text="Mara shelved it.", quotation=FIRST.text, passage_id=FIRST.pas
     return {"claims": [item(text, quotation, passage_id)]} | ({"referents": []} if referents else {})
 
 
-def loaded(fingerprint, *passages):
+def loaded(fingerprint, *passages, title=""):
     return LoadedBook(ContentPackage(fingerprint, 6000, passages),
-                      SearchIndex.from_passages(passages, np.ones((len(passages), 1))))
+                      SearchIndex.from_passages(passages, np.ones((len(passages), 1))), title=title)
 
 
 class ScriptedModel:
@@ -75,6 +75,38 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application),
                                          base_url="http://test") as client:
                 yield client
+
+    async def test_explicit_other_book_scope_cannot_use_open_book_evidence(self):
+        self.service = HelpService({
+            ("blue-carbuncle", "v1"): loaded("sample-hash", FIRST, title="The Adventure of the Blue Carbuncle"),
+            ("engineers-thumb", "v1"): loaded("other-hash", FOREIGN, title="The Adventure of the Engineer's Thumb"),
+        }, lambda text: np.array([1.0]), self.model)
+        body = BODY | {"book_id": "blue-carbuncle"}
+        async with self.client() as client:
+            for title in ("The Adventure of the Engineer's Thumb", "The Engineer’s Thumb"):
+                with self.subTest(title=title):
+                    reply = await client.post("/v1/help", json=body | {
+                        "question": f'In “{title}”, what happened to the red map?',
+                    })
+                    self.assertEqual(reply.status_code, 200)
+                    self.assertEqual(reply.json()["text"], NEUTRAL_TEXT)
+                    self.assertEqual(reply.json()["sources"], [])
+            self.assertEqual(self.model.calls, [])
+            own_book = await client.post("/v1/help", json=body | {
+                "question": "In The Blue Carbuncle, where is the map?",
+            })
+            self.assertEqual(own_book.json()["text"], "Mara shelved it.")
+
+    async def test_explicit_scope_can_name_a_longer_title_containing_punctuation(self):
+        self.service = HelpService({
+            ("sample", "v1"): loaded("sample-hash", FIRST, title="The Cart: Part Two"),
+            ("other", "v1"): loaded("other-hash", FOREIGN, title="The Cart"),
+        }, lambda text: np.array([1.0]), self.model)
+        async with self.client() as client:
+            result = await client.post("/v1/help", json=BODY | {
+                "question": "From The Cart: Part Two, where is the map?",
+            })
+            self.assertEqual(result.json()["text"], "Mara shelved it.")
 
     async def test_response_echoes_identity_delivers_checked_text_and_logs_only_metadata(self):
         self.model.gen = proposal("Mara shelved the map. CheckedAnswerMarker")

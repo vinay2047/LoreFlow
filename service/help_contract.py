@@ -1,11 +1,28 @@
 """Deterministic rules for the versioned help endpoint."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 QUESTION = "question"
 RECENT = "recap_recent"
 STORY = "recap_story"
+BOOK_SCOPE = re.compile(r"^(?:in|from|according to)\s+(.+)$", re.IGNORECASE)
+SCOPE_BOUNDARY = re.compile(r"[,;:]|\s+(?=(?:what|who|where|when|why|how|which)\b)", re.IGNORECASE)
+
+
+def book_title_key(title: str) -> str:
+    name = " ".join(title.casefold().strip(" \t\"'‘’“”").replace("’", "'").split())
+    return name.removeprefix("the adventure of ").removeprefix("the ")
+
+
+def question_book_scopes(question: str | None) -> tuple[str, ...]:
+    match = BOOK_SCOPE.match(question) if question else None
+    if not match:
+        return ()
+    text = match[1]
+    ends = [boundary.start() for boundary in SCOPE_BOUNDARY.finditer(text)]
+    return tuple(book_title_key(text[:end]) for end in reversed([*ends, len(text)]))
 
 
 @dataclass(frozen=True)
