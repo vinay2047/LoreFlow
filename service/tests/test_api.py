@@ -54,7 +54,8 @@ class ScriptedModel:
         self.calls.append((prompt, data, schema, tokens, timeout))
         if self.chat_hook:
             await self.chat_hook(tokens)
-        output = self.gen if tokens == 512 else self.verdict
+        generating = {"claims", "meaning"}.intersection(schema["properties"])
+        output = self.gen if generating else self.verdict
         return json.dumps(output) if not isinstance(output, str) else output
 
 
@@ -241,14 +242,15 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
     async def test_quick_definition_explains_the_cited_term(self):
         query = BODY | {"question": 'What does "shelved" mean here?'}
         async with self.client() as client:
-            self.model.gen = proposal("Shelved the red map.", referents=False)
+            self.model.gen = {"meaning": "Shelved the red map."}
             self.assertEqual((await client.post("/v1/help", json=query)).json()["text"], NEUTRAL_TEXT)
             self.assertEqual(len(self.model.calls), 1)
             self.model.calls.clear()
-            self.model.gen = proposal("Put on a shelf.", referents=False)
+            self.model.gen = {"meaning": "Put on a shelf."}
             result = (await client.post("/v1/help", json=query)).json()
             self.assertEqual(result["text"], "Put on a shelf.")
-            self.assertEqual(self.model.calls[0][1]["term"], "shelved")
+            self.assertEqual(self.model.calls[0][1], {"question": query["question"], "sentence": FIRST.text})
+            self.assertEqual([source["passage_id"] for source in result["sources"]], [FIRST.passage_id])
             supported = self.model.calls[1][2]["properties"]["supported"]
             self.assertEqual((supported["minItems"], supported["maxItems"]), (1, 1))
 

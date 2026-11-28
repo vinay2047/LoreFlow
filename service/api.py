@@ -14,10 +14,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from service.answers import (
-    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, InvalidAnswer, cited_addressees, definition_pattern,
-    definition_term,
-    fact_verification_input, generation_input, generation_policy, named_speaker, needs_fact_check,
-    needs_speaker_check, read_proposal, response, verification_input, verification_policy,
+    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, SINGLE_SOURCE_DEFINITION,
+    SINGLE_SOURCE_DEFINITION_SCHEMA, InvalidAnswer, cited_addressees, definition_pattern,
+    definition_term, fact_verification_input, generation_input, generation_policy, named_speaker,
+    needs_fact_check, needs_speaker_check, read_proposal, read_single_source_definition, response,
+    verification_input, verification_policy,
     verify_fact, verify_verdict,
 )
 from service.content import Encoder, load_library
@@ -80,10 +81,14 @@ class HelpService:
         if not evidence:
             return response(request)
         term = definition_term(request)
+        definition_source = None
         if term:
             pattern = definition_pattern(term)
-            if not any(pattern.search(passage.text) for passage in evidence):
+            matches = tuple(passage for passage in evidence if pattern.search(passage.text))
+            if not matches:
                 return response(request)
+            if len(matches) == 1:
+                definition_source, = matches
         if self.model_slot.locked():
             raise ModelUnavailable("Model busy")
 
@@ -91,16 +96,26 @@ class HelpService:
             async with self.model_slot:
                 started = self.clock()
                 try:
-                    prompt, schema = generation_policy(request)
                     await self.model.check(deadline.remaining())
-                    proposal = await self.model.chat(
-                        prompt, generation_input(request, evidence), schema, 512,
-                        deadline.remaining(),
-                    )
+                    if definition_source:
+                        proposal = await self.model.chat(
+                            SINGLE_SOURCE_DEFINITION,
+                            {"question": request.question, "sentence": definition_source.text},
+                            SINGLE_SOURCE_DEFINITION_SCHEMA, 90, deadline.remaining(),
+                        )
+                    else:
+                        prompt, schema = generation_policy(request)
+                        proposal = await self.model.chat(
+                            prompt, generation_input(request, evidence), schema, 512, deadline.remaining(),
+                        )
                 finally:
                     timings["generation_ms"] = _elapsed(self.clock, started)
                 deadline.remaining()
-                outcome, items = read_proposal(proposal, request, evidence)
+                if definition_source:
+                    evidence = (definition_source,)
+                    outcome, items = read_single_source_definition(proposal, request, definition_source)
+                else:
+                    outcome, items = read_proposal(proposal, request, evidence)
                 timings["proposal"] = outcome
                 if not items:
                     return response(request)
