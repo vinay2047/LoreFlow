@@ -288,7 +288,7 @@ void main() {
 
   test('recap uses the seek position before Play and excludes later sources after rewind', () async {
     await help.seek(8000);
-    expect(playback.notebookCutoffMs, 0);
+    expect(audio.ranges, isEmpty);
     final story = help.recap(HelpMode.story);
     await flush();
     expect(service.calls.single.input.identity.cutoffMs, 8000);
