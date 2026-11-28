@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from service.answers import (
     FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, SINGLE_SOURCE_DEFINITION,
     SINGLE_SOURCE_DEFINITION_SCHEMA, InvalidAnswer, cited_addressees, definition_pattern,
-    definition_term, fact_verification_input, generation_input, generation_policy, named_speaker,
+    definition_term, fact_verification_input, generation_plan, named_speaker,
     needs_fact_check, needs_speaker_check, read_proposal, read_single_source_definition, response,
     verification_input, verification_policy,
     verify_fact, verify_verdict,
@@ -100,11 +100,15 @@ class HelpService:
                 return response(request)
             if len(matches) == 1:
                 definition_source, = matches
+        plan = None if definition_source else generation_plan(request, evidence)
+        if plan is None and definition_source is None:
+            return response(request)
         if self.model_slot.locked():
             raise ModelUnavailable("Model busy")
 
         try:
             async with self.model_slot:
+                required_corrections = frozenset()
                 started = self.clock()
                 try:
                     await self.model.check(deadline.remaining())
@@ -115,9 +119,10 @@ class HelpService:
                             SINGLE_SOURCE_DEFINITION_SCHEMA, 90, deadline.remaining(),
                         )
                     else:
-                        prompt, schema = generation_policy(request)
+                        assert plan is not None
+                        prompt, schema, data, required_corrections = plan
                         proposal = await self.model.chat(
-                            prompt, generation_input(request, evidence), schema, 512, deadline.remaining(),
+                            prompt, data, schema, 512, deadline.remaining(),
                         )
                 finally:
                     timings["generation_ms"] = _elapsed(self.clock, started)
@@ -129,6 +134,9 @@ class HelpService:
                     outcome, items = read_proposal(proposal, request, evidence)
                 timings["proposal"] = outcome
                 if not items:
+                    return response(request)
+                cited = {source.passage_id for item in items for source in item.sources}
+                if outcome == "answer" and required_corrections and required_corrections.isdisjoint(cited):
                     return response(request)
                 check_speaker = needs_speaker_check(request, outcome)
                 check_fact = not check_speaker and needs_fact_check(request, outcome)

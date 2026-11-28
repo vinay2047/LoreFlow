@@ -108,6 +108,32 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             })
             self.assertEqual(result.json()["text"], "Mara shelved it.")
 
+    async def test_dialogue_correction_keeps_only_eligible_lines_in_its_context(self):
+        mistaken = Passage("claim", "chapter", 0, 1000, '"It is her map."')
+        correction = Passage("correction", "chapter", 1000, 2000, '"No, no, she found it.')
+        continuation = Passage("continuation", "chapter", 2000, 3000, 'Its owner is unknown."')
+        self.service = HelpService({
+            ("sample", "v1"): loaded("sample-hash", mistaken, correction, continuation),
+        }, lambda text: np.array([1.0]), self.model)
+        body = BODY | {"question": "What misunderstanding do they clear up about the map?"}
+        self.model.gen = proposal("She found the map.", "she found it", "correction")
+        async with self.client() as client:
+            early = (await client.post("/v1/help", json=body | {"cutoff_ms": 1999})).json()
+            self.assertEqual(early["outcome"], "insufficient_evidence")
+            self.assertEqual(self.model.calls, [])
+            later = (await client.post("/v1/help", json=body | {"cutoff_ms": 3000})).json()
+            self.assertEqual(later["text"], "She found the map.")
+            self.assertEqual(self.model.calls[0][1]["possible_dialogue_corrections"], [
+                {correction.passage_id: correction.text, continuation.passage_id: continuation.text},
+            ])
+            self.assertNotIn("possible_dialogue_corrections", self.model.calls[1][1])
+
+            self.model.calls.clear()
+            self.model.gen = proposal("It is her map.", "It is her map.", "claim")
+            stale = (await client.post("/v1/help", json=body | {"cutoff_ms": 3000})).json()
+            self.assertEqual(stale["outcome"], "insufficient_evidence")
+            self.assertEqual(len(self.model.calls), 1)
+
     async def test_response_echoes_identity_delivers_checked_text_and_logs_only_metadata(self):
         self.model.gen = proposal("Mara shelved the map. CheckedAnswerMarker")
         async with self.client() as client:
