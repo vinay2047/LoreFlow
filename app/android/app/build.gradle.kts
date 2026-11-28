@@ -1,13 +1,6 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
-}
-
-val privateKeyFile = rootProject.file("key.properties")
-val privateKey = Properties().apply {
-    if (privateKeyFile.isFile) privateKeyFile.inputStream().use(::load)
 }
 
 android {
@@ -29,22 +22,10 @@ android {
         manifestPlaceholders["appLabel"] = "LoreFlow"
     }
 
-    if (privateKeyFile.isFile) {
-        signingConfigs.create("privateRelease") {
-            storeFile = rootProject.file(privateKey.getProperty("storeFile"))
-            storePassword = privateKey.getProperty("storePassword")
-            keyAlias = privateKey.getProperty("keyAlias")
-            keyPassword = privateKey.getProperty("keyPassword")
-        }
-    }
-
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
             manifestPlaceholders["appLabel"] = "LoreFlow Dev"
-        }
-        release {
-            signingConfig = signingConfigs.findByName("privateRelease")
         }
     }
 }

@@ -83,9 +83,7 @@ class _LoreFlowState extends State<LoreFlow> {
             progress: state.progress,
             narration: _device,
             speech: _device,
-            transport: DeviceHelpTransport(
-              kDebugMode ? Uri.parse('http://127.0.0.1:8000/v1/help') : null,
-            ),
+            transport: DeviceHelpTransport.forDemo(debugBuild: kDebugMode),
           );
         }
         return Scaffold(
@@ -605,7 +603,8 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                           onPressed: () => _action(() async {
                             if (_playback.isPlaying) {
                               await _playback.pause();
-                            } else if ((_playback.ended || position >= book.durationMs) &&
+                            } else if ((_playback.ended ||
+                                    position >= book.durationMs) &&
                                 !_help.working) {
                               await _help.seek(0);
                               await _help.play();
