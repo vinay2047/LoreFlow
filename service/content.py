@@ -73,10 +73,12 @@ class Encoder:
         )
 
     def passages(self, text: list[str]) -> np.ndarray:
-        return self.model.encode(text, normalize_embeddings=True)
+        return self.model.encode(text, normalize_embeddings=True, show_progress_bar=False)
 
     def query(self, text: str) -> np.ndarray:
-        return self.model.encode(QUERY_PREFIX + text, normalize_embeddings=True)
+        return self.model.encode(
+            QUERY_PREFIX + text, normalize_embeddings=True, show_progress_bar=False,
+        )
 
 
 def measure_audio(audio: Path) -> int:

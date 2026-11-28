@@ -104,6 +104,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
                 (proposal(), {"supported": [1]}, 2),
                 (proposal(), {"supported": [True, True]}, 2),
                 (proposal(), "malformed verifier output", 2),
+                (proposal(), '{"supported":[false],"supported":[true]}', 2),
                 ("malformed generator output", {}, 1),
                 (proposal("Mara shelved it. " + chr(0xd800)), {}, 1),
             ):
@@ -147,6 +148,38 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.model.calls[0][1]["question"], BODY["question"])
             self.assertEqual(self.model.calls[0][1]["clarification"], "Mara")
             self.assertEqual(len(self.model.calls), 1)
+
+    async def test_quick_definition_explains_the_cited_term(self):
+        query = BODY | {"question": 'What does "shelved" mean here?'}
+        async with self.client() as client:
+            self.model.gen = proposal("Shelved the red map.")
+            self.assertEqual((await client.post("/v1/help", json=query)).json()["text"], NEUTRAL_TEXT)
+            self.assertEqual(len(self.model.calls), 1)
+            self.model.calls.clear()
+            self.model.gen = proposal("Put on a shelf.", "Mara shelved the red map.")
+            result = (await client.post("/v1/help", json=query)).json()
+            self.assertEqual(result["text"], "Put on a shelf.")
+            self.assertEqual(self.model.calls[0][1]["term"], "shelved")
+            supported = self.model.calls[1][2]["properties"]["supported"]
+            self.assertEqual((supported["minItems"], supported["maxItems"]), (1, 1))
+
+            for question in ("What does 'shelved' mean here?", "Define ‘shelved’."):
+                with self.subTest(question=question):
+                    result = (await client.post("/v1/help", json=query | {"question": question})).json()
+                    self.assertEqual(result["text"], "Put on a shelf.")
+
+            self.model.gen = {
+                "outcome": "clarify",
+                "items": [proposal("Mara")["items"][0], proposal("red map")["items"][0]],
+            }
+            self.model.verdict = {"supported": [True, True]}
+            self.assertEqual((await client.post("/v1/help", json=query)).json()["text"], NEUTRAL_TEXT)
+
+            self.model.gen = proposal()
+            self.model.verdict = {"supported": [True]}
+            for question in ("What did Mara mean by putting away the map?", "What does that mean?"):
+                result = await client.post("/v1/help", json=query | {"question": question})
+                self.assertEqual(result.json()["text"], "Mara shelved it.")
 
     async def test_mock_clock_enforces_whole_request_budget_in_each_stage(self):
         async with self.client() as client:
