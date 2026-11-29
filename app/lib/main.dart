@@ -623,10 +623,22 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 20),
                     if (_playback.hasSkippedAudio)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 12),
-                        child: Text(
-                          'Story help uses the part played continuously from the start. Play the skipped audio to include more.',
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Story help covers 0:00 to '
+                              '${timeLabel(_playback.cutoffMs)}. '
+                              'Play the skipped audio to include more.',
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  _action(() => _help.seek(_playback.cutoffMs)),
+                              child: const Text('Go to skipped audio'),
+                            ),
+                          ],
                         ),
                       ),
                     if (_playback.saveFailed)
@@ -723,6 +735,11 @@ class _HelpPanelState extends State<_HelpPanel> {
     final turn = widget.turn;
     final help = widget.help;
     final result = turn.result;
+    final recapTitle = switch (turn.mode) {
+      HelpMode.recent => 'Last minute',
+      HelpMode.story => 'Story so far',
+      HelpMode.question => null,
+    };
     return Card(
       color: const Color(0xfffffcf6),
       elevation: 0,
@@ -752,6 +769,14 @@ class _HelpPanelState extends State<_HelpPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (recapTitle != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          '$recapTitle · through ${timeLabel(turn.cutoffMs)}',
+                          style: const TextStyle(color: slate),
+                        ),
+                      ),
                     Text(
                       result.text,
                       style: Theme.of(context).textTheme.bodyLarge,
