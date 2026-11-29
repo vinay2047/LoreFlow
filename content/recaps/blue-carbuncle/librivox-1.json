@@ -3,6 +3,7 @@
   "events": [
     {"text": "The narrator called on Sherlock Holmes after Christmas.", "source_ids": ["s0001"]},
     {"text": "A battered hat hung on a chair, with tools nearby suggesting it was being examined.", "source_ids": ["s0003", "s0004"]},
+    {"text": "The narrator suspected the hat was linked to a crime, but Holmes disagreed.", "source_ids": ["s0010", "s0011"]},
     {"text": "Peterson saw a man carrying a goose along Tottenham Court Road.", "source_ids": ["s0028", "s0029"]},
     {"text": "Peterson brought the hat and goose in on Christmas morning.", "source_ids": ["s0037", "s0038"], "role": "setup"},
     {"text": "Holmes continued drawing conclusions about the hat's owner.", "source_ids": ["s0068", "s0069", "s0070"]},
