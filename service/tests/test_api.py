@@ -155,6 +155,40 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(answer.json()["text"], "He asked her to wait.")
             self.assertEqual(len(self.model.calls), 2)
 
+    async def test_speech_answer_requires_the_requested_speaker_in_eligible_context(self):
+        lead = Passage("p1", "chapter", 0, 1000, '"Listen, Mara.')
+        quote = Passage("p2", "chapter", 1000, 2000, 'The train will be late."')
+        other = Passage("p3", "chapter", 2000, 3000, "The signal turned red.")
+        future = Passage("p4", "chapter", 3000, 4000, "Mara replied that it had already left.")
+        self.service = HelpService({("sample", "v1"): loaded("sample-hash", lead, quote, other, future)},
+                                   lambda text: np.array([1.0]), self.model)
+        async with self.client() as client:
+            for asked, requested, actual, cite_other, expected in (
+                ("Mara", "Mara", "Rhea", False, "insufficient_evidence"),
+                ("Mara", "Rhea", "Rhea", False, "insufficient_evidence"),
+                ("mara", "Rhea", "Rhea", False, "insufficient_evidence"),
+                ("Mara", "Mara", "Mara", True, "insufficient_evidence"),
+                ("the visitor", "unknown", "unknown.", False, "insufficient_evidence"),
+                ("Rhea", "Rhea", " rhea ", False, "answer"),
+            ):
+                with self.subTest(asked=asked, requested=requested, actual=actual):
+                    self.model.gen = proposal("The train will be late.", quote.text, quote.passage_id)
+                    if cite_other:
+                        self.model.gen["claims"][0]["verbatim"].append(
+                            {"passage_id": other.passage_id, "text": other.text},
+                        )
+                    self.model.verdict = {"judgments": [
+                        {"requested_person": requested, "source_person": actual, "verdict": "accept"},
+                    ]}
+                    self.model.calls.clear()
+                    body = BODY | {"question": f"What did {asked} say about the train?", "cutoff_ms": 3000}
+                    result = (await client.post("/v1/help", json=body)).json()
+                    self.assertEqual(result["outcome"], expected)
+                    self.assertEqual(self.model.calls[1][1]["citation_context"],
+                                     {"p1": lead.text, "p2": quote.text, "p3": other.text})
+                    if expected == "answer":
+                        self.assertEqual([source["passage_id"] for source in result["sources"]], ["p2"])
+
     async def test_clarification_options_use_verified_ids_and_end_after_one_followup(self):
         self.model.gen = {
             "claims": [],

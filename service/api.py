@@ -14,8 +14,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from service.answers import (
-    InvalidAnswer, generation_input, generation_policy, read_proposal, response,
-    verification_input, verification_policy, verify_verdict,
+    InvalidAnswer, cited_addressees, generation_input, generation_policy, named_speaker,
+    needs_speaker_check, read_proposal, response, verification_input, verification_policy,
+    verify_verdict,
 )
 from service.content import Encoder, load_library
 from service.help_contract import HelpRequestError, parse_help_request
@@ -88,17 +89,22 @@ class HelpService:
                 timings["proposal"] = outcome
                 if not items:
                     return response(request)
+                check_speaker = needs_speaker_check(request, outcome)
                 started = self.clock()
                 try:
-                    prompt, schema = verification_policy(len(items))
+                    prompt, schema = verification_policy(len(items), check_speaker=check_speaker)
                     verdict = await self.model.chat(
-                        prompt, verification_input(request, evidence, outcome, items),
+                        prompt, verification_input(request, evidence, outcome, items,
+                                                   check_speaker=check_speaker),
                         schema, 160, deadline.remaining(),
                     )
                 finally:
                     timings["verification_ms"] = _elapsed(self.clock, started)
                 deadline.remaining()
-                if verify_verdict(verdict, len(items)):
+                addressees = cited_addressees(request, items) if check_speaker else ()
+                named = named_speaker(request) if check_speaker else None
+                if verify_verdict(verdict, len(items), check_speaker=check_speaker,
+                                  addressees=addressees, named=named):
                     timings["verification"] = "supported"
                     return response(request, outcome, items)
                 timings["verification"] = "unsupported"
