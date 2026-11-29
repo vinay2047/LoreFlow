@@ -35,7 +35,9 @@ class CompanionSpeechTest(unittest.TestCase):
         self.assertEqual((code, kind, self.spoken), (200, "audio/wav", ["A verified answer."]))
         with wave.open(io.BytesIO(data)) as audio:
             self.assertEqual((audio.getnchannels(), audio.getsampwidth(), audio.getframerate()), (1, 2, 24_000))
-            self.assertEqual(audio.getnframes(), 3)
+            self.assertEqual(audio.getnframes(), 12_003)
+            self.assertEqual(audio.readframes(12_000), bytes(24_000))
+            self.assertEqual(audio.readframes(3), b'\x00\x00\xcc\x0c\x34\xf3')
 
     def test_rejects_invalid_input_and_skips_synthesis_when_busy(self):
         for body in (
