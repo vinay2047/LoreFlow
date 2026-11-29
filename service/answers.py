@@ -367,12 +367,13 @@ def generation_plan(request: HelpRequest, evidence: Sequence[Passage]):
     prompt, schema = generation_policy(request)
     if (not _allows_referents(request) or needs_speaker_check(request, "answer")
             or needs_fact_check(request, "answer")):
-        return prompt, schema, data, frozenset()
+        return prompt, schema, data, None
 
     markers = [source for source in evidence if DIALOGUE_CORRECTION.search(source.text)][-3:]
     asks_for_correction = bool(CORRECTION_QUESTION.search(request.question or ""))
     if asks_for_correction and not markers:
         return None
+    correction_evidence = None
     if markers:
         selected = {source.passage_id for source in evidence}
         positions = {source.passage_id: offset for offset, source in enumerate(request.package.passages)}
@@ -384,10 +385,13 @@ def generation_plan(request: HelpRequest, evidence: Sequence[Passage]):
                                 if line.passage_id in selected and line.chapter_id == source.chapter_id})
         data = {"question": request.question, "possible_dialogue_corrections": corrections,
                 "excerpts": data["excerpts"], "mode": request.mode}
-    if markers:
         prompt = DIALOGUE_CORRECTION_TASK
-    required_corrections = frozenset(source.passage_id for source in markers) if asks_for_correction else frozenset()
-    return prompt, schema, data, required_corrections
+        if asks_for_correction:
+            correction_evidence = (
+                {source.passage_id for source in markers},
+                {passage_id for group in corrections for passage_id in group},
+            )
+    return prompt, schema, data, correction_evidence
 
 
 def needs_speaker_check(request: HelpRequest, outcome: str) -> bool:

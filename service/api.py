@@ -108,7 +108,7 @@ class HelpService:
 
         try:
             async with self.model_slot:
-                required_corrections = frozenset()
+                correction_evidence = None
                 started = self.clock()
                 try:
                     await self.model.check(deadline.remaining())
@@ -120,7 +120,7 @@ class HelpService:
                         )
                     else:
                         assert plan is not None
-                        prompt, schema, data, required_corrections = plan
+                        prompt, schema, data, correction_evidence = plan
                         proposal = await self.model.chat(
                             prompt, data, schema, 512, deadline.remaining(),
                         )
@@ -135,9 +135,11 @@ class HelpService:
                 timings["proposal"] = outcome
                 if not items:
                     return response(request)
-                cited = {source.passage_id for item in items for source in item.sources}
-                if outcome == "answer" and required_corrections and required_corrections.isdisjoint(cited):
-                    return response(request)
+                if outcome == "answer" and correction_evidence:
+                    markers, context = correction_evidence
+                    cited = {source.passage_id for item in items for source in item.sources}
+                    if markers.isdisjoint(cited) or not cited <= context:
+                        return response(request)
                 check_speaker = needs_speaker_check(request, outcome)
                 check_fact = not check_speaker and needs_fact_check(request, outcome)
                 started = self.clock()
