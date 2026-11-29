@@ -95,6 +95,7 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("ListenerPrivateMarker", logs.output[0])
         self.assertNotIn("CheckedAnswerMarker", logs.output[0])
         self.assertIn("verification_ms", logs.output[0])
+        self.assertIn("'verification': 'supported'", logs.output[0])
 
     async def test_unsupported_contradictory_and_malformed_results_stay_neutral(self):
         async with self.client() as client:
@@ -114,11 +115,13 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(content=content, verdict=verdict):
                     self.model.gen, self.model.verdict = content, verdict
                     self.model.calls.clear()
-                    answer = (await client.post("/v1/help", json=BODY)).json()
+                    with self.assertLogs("loreflow.help", "INFO") as logs:
+                        answer = (await client.post("/v1/help", json=BODY)).json()
                     self.assertEqual(answer["outcome"], "insufficient_evidence")
                     self.assertEqual(answer["text"], NEUTRAL_TEXT)
                     self.assertEqual(answer["sources"], [])
                     self.assertEqual(len(self.model.calls), expected_calls)
+                    self.assertIn("'proposal':", logs.output[0])
 
     async def test_empty_cutoff_validation_and_missing_manifest(self):
         async with self.client() as client:
@@ -132,6 +135,25 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             neutral = await client.post("/v1/help", json=BODY | {"cutoff_ms": 1999})
             self.assertEqual(neutral.json()["text"], NEUTRAL_TEXT)
         self.assertEqual(self.model.calls, [])
+
+    async def test_unnamed_exchange_cannot_use_an_old_unrelated_dialogue(self):
+        early = Passage("p1", "chapter", 0, 2000, 'He told her, "Wait for me."')
+        self.service = HelpService({
+            ("sample", "v1"): LoadedBook(
+                ContentPackage("sample-hash", 100_000, (early,)),
+                SearchIndex.from_passages([early], np.ones((1, 1))),
+            ),
+        }, lambda text: np.array([1.0]), self.model)
+        self.model.gen = proposal("He asked her to wait.", early.text)
+        body = BODY | {"question": "What did he tell her before he left?"}
+        async with self.client() as client:
+            answer = await client.post("/v1/help", json=body | {"cutoff_ms": 90_000})
+            self.assertEqual(answer.json()["text"], NEUTRAL_TEXT)
+            self.assertEqual(len(self.model.calls), 1)
+            self.model.calls.clear()
+            answer = await client.post("/v1/help", json=body | {"cutoff_ms": 62_000})
+            self.assertEqual(answer.json()["text"], "He asked her to wait.")
+            self.assertEqual(len(self.model.calls), 2)
 
     async def test_clarification_options_use_verified_ids_and_end_after_one_followup(self):
         self.model.gen = {
