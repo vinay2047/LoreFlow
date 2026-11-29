@@ -126,13 +126,13 @@ class MainActivity : FlutterActivity() {
                 val id = call.argument<String>("sessionId")
                 val utterance = call.argument<String>("utteranceId")
                 val text = call.argument<String>("text")
+                val waveform = call.argument<ByteArray>("waveform")
                 if (id == null || utterance == null || text == null ||
-                    host?.pausedForHelp(id) != true || engine == null || !foreground
+                    host?.pausedForHelp(id) != true || engine == null || !foreground || !helpActive
                 ) {
                     result.success(false)
                 } else {
-                    helpActive = true
-                    engine.speak(utterance, text) { result.success(it) }
+                    engine.speak(utterance, text, waveform) { result.success(it) }
                 }
             }
             "cancelSpeech" -> {
