@@ -195,8 +195,11 @@ void main() {
       await tapText(tester, 'Save');
 
       await tester.pumpAndSettle(const Duration(seconds: 5));
-      speech.transcript = 'Who was there?';
+      speech.transcript = null;
       await tapText(tester, 'Ask');
+      await tester.enterText(find.byType(TextField), 'Who was there?');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
       expect(
         find.text("I couldn't find an answer in the story so far."),
         findsOneWidget,
