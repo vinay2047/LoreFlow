@@ -276,7 +276,7 @@ void main() {
     speech.captures.single.complete('  Who spoke?  ');
     await flush();
     expect(service.calls.single.input.question, 'Who spoke?');
-    expect(service.calls.single.input.identity.cutoffMs, 3000);
+    expect(service.calls.single.input.identity.cutoffMs, 7000);
     expect(help.turn!.anchorMs, 7000);
     service.calls.single.answer();
     await flush();
@@ -284,6 +284,29 @@ void main() {
     speech.utterances.single.completion.complete(true);
     await ask;
     expect(audio.commands.last, 'autoPlay');
+  });
+
+  test('recap uses the seek position before Play and excludes later sources after rewind', () async {
+    await help.seek(8000);
+    expect(playback.notebookCutoffMs, 0);
+    final story = help.recap(HelpMode.story);
+    await flush();
+    expect(service.calls.single.input.identity.cutoffMs, 8000);
+    service.calls.single.answer(future: true);
+    await flush();
+    speech.utterances.single.completion.complete(true);
+    await story;
+    expect(help.turn!.result!.sources.single.passageId, 'p2');
+
+    await help.seek(7999);
+    expect(help.turn, isNull);
+    final recent = help.recap(HelpMode.recent);
+    await flush();
+    expect(service.calls.last.input.identity.cutoffMs, 7999);
+    service.calls.last.answer(future: true);
+    await recent;
+    expect(help.turn!.result, isNull);
+    expect(speech.utterances, hasLength(1));
   });
 
   test(

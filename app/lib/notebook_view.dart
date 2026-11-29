@@ -28,9 +28,9 @@ class _NotebookViewState extends State<NotebookView> {
   @override
   void initState() {
     super.initState();
-    _lastCutoff = widget.playback.cutoffMs;
+    _lastCutoff = widget.playback.notebookCutoffMs;
     _playbackEvents = widget.playback.changes.listen((_) {
-      final cutoff = widget.playback.cutoffMs;
+      final cutoff = widget.playback.notebookCutoffMs;
       if (mounted && cutoff != _lastCutoff) {
         setState(() => _lastCutoff = cutoff);
         final editing = _editing;
@@ -59,7 +59,7 @@ class _NotebookViewState extends State<NotebookView> {
     _Draft draft = (text: '', theory: false);
     final playback = widget.playback;
     final position = playback.positionMs;
-    final cutoff = playback.cutoffMs;
+    final cutoff = playback.notebookCutoffMs;
     final now = DateTime.now().millisecondsSinceEpoch;
     final id = newIdentity();
     while (mounted) {
@@ -174,7 +174,10 @@ class _NotebookViewState extends State<NotebookView> {
   @override
   Widget build(BuildContext context) {
     final book = widget.playback.book;
-    final page = widget.data.notebook(book.key, widget.playback.cutoffMs);
+    final page = widget.data.notebook(
+      book.key,
+      widget.playback.notebookCutoffMs,
+    );
     final entries = _older ? widget.data.olderNotes(book.key) : page.entries;
     final detail = entries.where((entry) => entry.id == _selected).firstOrNull;
     final canPop = !_older && detail == null;
