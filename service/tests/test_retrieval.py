@@ -81,14 +81,20 @@ class RetrievalTest(unittest.TestCase):
         first = passage(1, "The beginning of this chapter.")
         hit = passage(2, "Mara showed the letter.")
         after = passage(3, "The sun came out.")
-        rows = [before, first, hit, after]
+        second_after = passage(4, "The letter was a forgery.")
+        next_chapter = passage(5, "She boarded the train.", "next")
+        rows = [before, first, hit, after, second_after, next_chapter]
         vectors = [[0, 1]] * len(rows)
-        self.assertEqual(self.select(rows, vectors, 4000, "mara", keyword_only=True),
-                         (first, hit))
+        self.assertEqual(self.select(rows, vectors, 6000, "mara", keyword_only=True),
+                         (first, hit, after, second_after))
+        self.assertEqual(self.select(rows, vectors, 4999, "mara", keyword_only=True),
+                         (first, hit, after))
         self.assertEqual(self.select(rows, vectors, 4000, "mara", keyword_only=True,
                                      budget=len(hit.text)), (hit,))
+        self.assertEqual(self.select(rows, vectors, 4000, "mara", keyword_only=True,
+                                     budget=len(hit.text) + len(first.text)), (first, hit))
         self.assertEqual(self.select(rows, vectors, 4000, "beginning", keyword_only=True),
-                         (first, hit))
+                         (first, hit, after))
 
     def test_scene_dialogue_keeps_the_referent_and_complete_reveal(self):
         rows = [

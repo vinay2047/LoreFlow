@@ -139,11 +139,12 @@ def _pack_question(
     positions = {p.passage_id: index for index, p in enumerate(candidates)}
     for passage in hits:
         position = positions[passage.passage_id]
-        for neighbor in (position - 1, position + 1):
+        # A reply or a second detail can follow the sentence that matched.
+        for neighbor in (position - 1, position + 1, position + 2):
             if 0 <= neighbor < len(candidates):
                 candidate = candidates[neighbor]
-                if candidate.chapter_id == passage.chapter_id and evidence.add(candidate):
-                    break
+                if candidate.chapter_id == passage.chapter_id:
+                    evidence.add(candidate)
     # Terse replies often need the question or speaker from the same exchange.
     # Spend only remaining space after ranked hits and their neighbors.
     if scene:
