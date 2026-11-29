@@ -61,6 +61,14 @@ class RetrievalTest(unittest.TestCase):
         # b and c receive the same total, so their source times break the tie.
         self.assertEqual(fuse([a, b, c], [d, c, b]), (b, c, a, d))
 
+    def test_scene_recency_boost_stays_in_its_chapter_and_window(self):
+        old = passage(0, "An earlier event.", "closing")
+        other = passage(99, "Another chapter.", "opening")
+        recent = passage(100, "A current event.", "closing")
+        rank = [old, other, recent]
+        self.assertEqual(fuse(rank), (old, other, recent))
+        self.assertEqual(fuse(rank, scene=("closing", 101_000)), (recent, old, other))
+
     def test_deictic_reservation_uses_two_last_complete_sentences(self):
         rows = [passage(i, f"utterance {i}", f"c{i}") for i in range(12)]
         excerpts = self.select(rows, [[1, 0]] * 12, 11_500, "Who is he?")
@@ -81,6 +89,31 @@ class RetrievalTest(unittest.TestCase):
                                      budget=len(hit.text)), (hit,))
         self.assertEqual(self.select(rows, vectors, 4000, "beginning", keyword_only=True),
                          (first, hit))
+
+    def test_scene_dialogue_keeps_the_referent_and_complete_reveal(self):
+        rows = [
+            passage(0, "An old passerby was introduced.", "opening"),
+            passage(45, "A stranger fell silent.", "closing"),
+            passage(46, "The stranger gave a false name.", "closing"),
+            passage(48, "She asked him for his true name.", "closing"),
+            passage(49, "He finally admitted his name was Rafe.", "closing"),
+            passage(50, "Rafe left the village the next morning.", "closing"),
+        ]
+        vectors = [[1, 0], [0, 1], [0, 1], [0, 1], [0, 1], [1, 0]]
+        early = self.select(rows, vectors, 49_999, "What identity was revealed?")
+        self.assertIn(rows[3], early)
+        self.assertNotIn(rows[4], early)
+        after = self.select(rows, vectors, 50_000, "What identity was revealed?")
+        self.assertTrue(set(rows[1:5]).issubset(after))
+        self.assertNotIn(rows[5], after)
+
+    def test_scene_context_uses_remaining_budget_without_keyword_matches(self):
+        rows = [passage(i, f"Utterance {i}.") for i in range(15)]
+        vectors = [[1, 0]] * len(rows)
+        excerpts = self.select(rows, vectors, 14_000, "Why did the glass crack?",
+                               keyword_only=True, budget=50)
+        self.assertEqual(excerpts, tuple(rows[11:14]))
+        self.assertLessEqual(sum(len(row.text) for row in excerpts), 50)
 
     def test_story_recap_samples_opening_middle_recent_and_all_of_small_prefix(self):
         rows = [passage(i, "x" * 200) for i in range(70)]
