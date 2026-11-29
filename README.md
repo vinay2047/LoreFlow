@@ -45,6 +45,8 @@ export LOREFLOW_OLLAMA_DIGEST=500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c249
 .venv/bin/python -m service
 ```
 
+The demo editions use reviewed recap points from `content/recaps`. Each file matches a specific manifest fingerprint and cites the aligned transcript passages. Ask and Recap use the current playhead, including after a seek. Editions and positions without a matching reviewed point use the generated recap flow.
+
 Start Kokoro in a second terminal for spoken answers and recaps. The voice worker runs locally in its own Python 3.12 environment. It uses the George preset and leaves the audiobook recordings and citation timestamps intact. [Kokoro ONNX model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0)
 
 ```sh
