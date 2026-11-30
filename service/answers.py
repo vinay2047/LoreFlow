@@ -197,6 +197,10 @@ def definition_term(request: HelpRequest) -> str | None:
     return None
 
 
+def definition_pattern(term: str):
+    return re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.IGNORECASE)
+
+
 def _object(value, keys):
     if not isinstance(value, dict) or set(value) != set(keys):
         raise InvalidAnswer("Invalid output object")
@@ -279,7 +283,7 @@ def read_proposal(raw: str, request: HelpRequest, evidence: Sequence[Passage]):
         raise InvalidAnswer("An unnamed exchange needs a citation near the listening position")
     term = definition_term(request)
     if term and outcome == "answer":
-        term_pattern = re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.IGNORECASE)
+        term_pattern = definition_pattern(term)
         if (len(items) != 1 or len(items[0].text.split()) > 8
                 or term_pattern.search(items[0].text)
                 or not any(term_pattern.search(q.text) for q in items[0].quotations)):
