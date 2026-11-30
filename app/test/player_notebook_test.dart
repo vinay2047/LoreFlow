@@ -136,6 +136,44 @@ Future<void> tapText(WidgetTester tester, String text) async {
 
 void main() {
   testWidgets(
+    'saving help after a seek shows it in Notebook at that position',
+    (tester) async {
+      final store = LocalData(sqlite3.openInMemory());
+      addTearDown(store.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LibraryView(
+            books: const [book],
+            data: store,
+            progress: ProgressRepository(store),
+            narration: Player(),
+            speech: Speech(),
+            transport: Transport(),
+          ),
+        ),
+      );
+      await tapText(tester, book.title);
+      tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(24000);
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Recap');
+      await tapText(tester, 'Story so far');
+      await tapText(tester, 'Save');
+      await tapText(tester, 'Notebook');
+      expect(find.text('Story so far · 0:24'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back 10 seconds'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Notebook');
+      expect(find.text('Story so far · 0:24'), findsNothing);
+      expect(find.textContaining('1 hidden'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'D-11 and D-12 save and restore all entry kinds, recover from a failed insert',
     (tester) async {
       final temp = Directory.systemTemp.createTempSync('reader-notebook-');

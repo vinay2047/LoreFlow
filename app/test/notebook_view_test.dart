@@ -35,7 +35,7 @@ class FakeNarration implements Narration {
         positionMs: position,
         playing: cause == PlaybackCause.tick,
         cause: cause,
-        ranges: const [(startMs: 0, endMs: 10500)],
+        ranges: const [(startMs: 0, endMs: 1000)],
       ),
     );
   }
@@ -117,23 +117,24 @@ void main() {
 
   tearDown(() => storage.close());
 
-  testWidgets('anchor and evidence reappear exactly at same-second boundary', (
-    tester,
-  ) async {
-    narration.move(10100, PlaybackCause.seek);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: NotebookView(data: storage, playback: session),
-      ),
-    );
-    expect(find.textContaining('2 hidden'), findsOneWidget);
-    expect(find.text('Same-second secret'), findsNothing);
-    expect(find.text('Future evidence'), findsNothing);
-    narration.move(10500, PlaybackCause.paused);
-    await tester.pumpAndSettle();
-    expect(find.text('Same-second secret'), findsOneWidget);
-    expect(find.text('Future evidence'), findsOneWidget);
-  });
+  testWidgets(
+    'seeking to the exact anchor and evidence boundary reveals notes',
+    (tester) async {
+      narration.move(10100, PlaybackCause.seek);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NotebookView(data: storage, playback: session),
+        ),
+      );
+      expect(find.textContaining('2 hidden'), findsOneWidget);
+      expect(find.text('Same-second secret'), findsNothing);
+      expect(find.text('Future evidence'), findsNothing);
+      narration.move(10500, PlaybackCause.seek);
+      await tester.pumpAndSettle();
+      expect(find.text('Same-second secret'), findsOneWidget);
+      expect(find.text('Future evidence'), findsOneWidget);
+    },
+  );
 
   testWidgets('edition gate only yields notes from the same book', (
     tester,

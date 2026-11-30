@@ -21,15 +21,6 @@ final class PlayedHistory {
 
   List<PlayedRange> get ranges => List.unmodifiable(_ranges);
 
-  int get contiguousEndMs => _ranges.isNotEmpty && _ranges.first.startMs == 0
-      ? _ranges.first.endMs
-      : 0;
-
-  int cutoffAt(int positionMs) {
-    RangeError.checkValueInInterval(positionMs, 0, durationMs, 'positionMs');
-    return min(positionMs, contiguousEndMs);
-  }
-
   /// Callers close an interval at the last confirmed position before a seek.
   void record(int startMs, int endMs) {
     RangeError.checkValueInInterval(startMs, 0, durationMs, 'startMs');
