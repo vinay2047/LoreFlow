@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from service.answers import (
-    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, InvalidAnswer, cited_addressees,
+    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, InvalidAnswer, cited_addressees, definition_term,
     fact_verification_input, generation_input, generation_policy, named_speaker, needs_fact_check,
     needs_speaker_check, read_proposal, response, verification_input, verification_policy,
     verify_fact, verify_verdict,
@@ -106,7 +106,11 @@ class HelpService:
                         prompt, schema = FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA
                         data = fact_verification_input(request, loaded.index, items)
                     else:
-                        prompt, schema = verification_policy(len(items), check_speaker=check_speaker)
+                        prompt, schema = verification_policy(
+                            len(items), check_speaker=check_speaker,
+                            check_direct_answer=(request.mode == QUESTION and outcome == "answer"
+                                                 and not definition_term(request)),
+                        )
                         data = verification_input(request, evidence, outcome, items,
                                                   check_speaker=check_speaker)
                     verdict = await self.model.chat(prompt, data, schema, 160, deadline.remaining())
