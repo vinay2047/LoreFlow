@@ -137,9 +137,12 @@ def _validate_vectors(matrix: np.ndarray, rows: int):
 class LoadedBook:
     package: ContentPackage
     index: SearchIndex
+    title: str = ""
 
 
 def load_book(root: Path, entry: dict, encoder_revision: str) -> LoadedBook:
+    title = entry.get("title", "")
+    require(isinstance(title, str), "Invalid catalog title")
     location = within(root, entry["package_location"])
     shared = read_json(location / "service" / "manifest.json")
     manifest_fingerprint = digest(json_bytes(shared))
@@ -170,7 +173,7 @@ def load_book(root: Path, entry: dict, encoder_revision: str) -> LoadedBook:
     require(file_digest(matrix_file) == matrix_hash, "Search matrix hash mismatch")
     passages = tuple(Passage(**row, text=texts[row["passage_id"]]) for row in rows)
     package = ContentPackage(manifest_fingerprint, shared["duration_ms"], passages)
-    return LoadedBook(package, SearchIndex.from_passages(passages, vectors))
+    return LoadedBook(package, SearchIndex.from_passages(passages, vectors), title=title)
 
 
 def load_library(root: Path, encoder_revision: str) -> dict[tuple[str, str], LoadedBook]:

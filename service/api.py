@@ -22,7 +22,9 @@ from service.answers import (
     verify_fact, verify_verdict,
 )
 from service.content import Encoder, load_library
-from service.help_contract import QUESTION, HelpRequestError, parse_help_request
+from service.help_contract import (
+    QUESTION, HelpRequestError, book_title_key, parse_help_request, question_book_scopes,
+)
 from service.ollama import ModelUnavailable, Ollama
 from service.recap import load_reviewed_recaps, reviewed_points
 from service.retrieval import select_evidence
@@ -50,6 +52,10 @@ class HelpService:
     def __init__(self, library, embed_query, model, *, reviewed_recaps=None, clock=time.monotonic):
         self.library = library
         self.packages = {identity: loaded.package for identity, loaded in library.items()}
+        self.book_ids_by_title: dict[str, set[str]] = {}
+        for (book_id, _), loaded in library.items():
+            if title := book_title_key(loaded.title):
+                self.book_ids_by_title.setdefault(title, set()).add(book_id)
         self.embed_query = embed_query
         self.model = model
         self.reviewed_recaps = reviewed_recaps if reviewed_recaps is not None else {}
@@ -60,6 +66,11 @@ class HelpService:
     async def answer(self, body, deadline, timings):
         deadline.remaining()
         request = parse_help_request(body, self.packages)
+        for title in question_book_scopes(request.question):
+            if scoped_books := self.book_ids_by_title.get(title):
+                if request.book_id not in scoped_books:
+                    return response(request)
+                break
         book = request.book_id, request.package_version
         loaded = self.library[book]
         if request.mode != QUESTION and book in self.reviewed_recaps:
