@@ -134,6 +134,40 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(stale["outcome"], "insufficient_evidence")
             self.assertEqual(len(self.model.calls), 1)
 
+            self.model.calls.clear()
+            self.model.gen = {"claims": [
+                item("It is her map.", "It is her map.", "claim"),
+                item("She found the map.", "she found it", "correction"),
+            ], "referents": []}
+            self.model.verdict = {"supported": [True, True]}
+            mixed = (await client.post("/v1/help", json=body | {"cutoff_ms": 3000})).json()
+            self.assertEqual(mixed["outcome"], "insufficient_evidence")
+            self.assertEqual(len(self.model.calls), 1)
+
+            self.model.calls.clear()
+            self.model.gen = {"claims": [{
+                "text": '"It is her map." The owner is unknown.',
+                "verbatim": [
+                    {"passage_id": "claim", "text": "It is her map."},
+                    {"passage_id": "correction", "text": "she found it"},
+                    {"passage_id": "continuation", "text": "Its owner is unknown."},
+                ],
+            }], "referents": []}
+            self.model.verdict = {"supported": [True]}
+            mixed = (await client.post("/v1/help", json=body | {"cutoff_ms": 3000})).json()
+            self.assertEqual(mixed["outcome"], "insufficient_evidence")
+            self.assertEqual(len(self.model.calls), 1)
+
+            self.model.gen = {"claims": [
+                item("She found the map.", "she found it", "correction"),
+                item("Its owner is unknown.", "Its owner is unknown.", "continuation"),
+            ], "referents": []}
+            self.model.verdict = {"supported": [True, True]}
+            checked = (await client.post("/v1/help", json=body | {"cutoff_ms": 3000})).json()
+            self.assertEqual(checked["outcome"], "answer")
+            self.assertEqual([source["passage_id"] for source in checked["sources"]],
+                             ["correction", "continuation"])
+
     async def test_response_echoes_identity_delivers_checked_text_and_logs_only_metadata(self):
         self.model.gen = proposal("Mara shelved the map. CheckedAnswerMarker")
         async with self.client() as client:
