@@ -134,6 +134,23 @@ class RetrievalTest(unittest.TestCase):
         self.assertEqual(self.select(rows, vectors, 7000, "malaria", keyword_only=True),
                          tuple(lexical[:5]))
 
+    def test_questions_about_set_conditions_find_indirect_wording(self):
+        unrelated = passage(0, "Rafe visited the office.", "opening")
+        requirement = passage(3, "Confidentiality is essential.", "agreement")
+        offer = passage(7, "Rafe offered fifty coins for the job.", "pay")
+        future = passage(8, "Travel was necessary for the commission.", "pay")
+        rows = [unrelated, requirement, offer, future]
+        vectors = [[1, 0]] * len(rows)
+        question = "What condition did Rafe set for taking the job?"
+        for keyword_only in (False, True):
+            with self.subTest(keyword_only=keyword_only):
+                actual = self.select(rows, vectors, 8000, question, keyword_only=keyword_only)
+                self.assertIn(requirement, actual)
+                self.assertNotIn(future, actual)
+        physical = self.select(rows, vectors, 8000, "In what condition was Rafe found?",
+                               keyword_only=True)
+        self.assertNotIn(requirement, physical)
+
     def test_story_recap_samples_opening_middle_recent_and_all_of_small_prefix(self):
         rows = [passage(i, "x" * 200) for i in range(70)]
         vectors = [[0, 1]] * len(rows)

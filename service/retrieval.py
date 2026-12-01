@@ -30,6 +30,12 @@ QUESTION_START = re.compile(
     r"^(?:who|whose|how|what|why|when|where|which|did|does|is|was|were|has|have|"
     r"could|would|describe|explain|compare|identify|name)\b"
 )
+AGREEMENT_CONDITION = re.compile(
+    r"\b(?:what|which) (?:conditions?|requirements?|prerequisites?|stipulations?) "
+    r"(?:did|does|had|was|were)\b[^.!?]*\b(?:set|impos(?:e|es|ed)|lay|laid|"
+    r"plac(?:e|es|ed)|requir(?:e|es|ed))\b",
+    re.IGNORECASE,
+)
 WORDS = re.compile(r"[^\W_]+", re.UNICODE)
 
 
@@ -210,8 +216,10 @@ def select_evidence(
         and (request.question.endswith("?") or QUESTION_START.search(query.casefold()))
     ):
         scene = candidates[-1].chapter_id, request.cutoff_ms
-    keyword = index.keyword(query, candidates)
-    semantic = () if keyword_only else index.semantic(embed_query(query), candidates)
+    rank_query = (f"{query} requirement terms essential necessary stipulation"
+                  if AGREEMENT_CONDITION.search(query) else query)
+    keyword = index.keyword(rank_query, candidates)
+    semantic = () if keyword_only else index.semantic(embed_query(rank_query), candidates)
     ranked = fuse(keyword, semantic, scene=scene)
     # Keep the best semantic match when a strong lexical or recency signal
     # would otherwise fill every slot with passages about a different scene.
