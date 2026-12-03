@@ -3,6 +3,20 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = "SherpaOnnxReleases"
+                url = uri("https://github.com/k2-fsa/sherpa-onnx/releases/download/")
+                patternLayout { artifact("v[revision]/[artifact]-[revision].[ext]") }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule("com.k2fsa", "sherpa-onnx") }
+    }
+}
+
 android {
     namespace = "io.loreflow.loreflow"
     compileSdk = flutter.compileSdkVersion
@@ -37,6 +51,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.k2fsa:sherpa-onnx:2.0.3@aar")
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-session:1.10.1")
 }

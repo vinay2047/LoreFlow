@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'help_session.dart';
 import 'local_data.dart';
+import 'listening_theme.dart';
 import 'playback.dart';
 import 'time_labels.dart';
 
@@ -223,14 +224,30 @@ class _NotebookViewState extends State<NotebookView> {
                       delete: () => _delete(entry),
                     )
                   else ...[
-                    Text(
-                      book.title,
-                      style: Theme.of(context).textTheme.titleLarge,
+                    Row(
+                      children: [
+                        SizedBox(width: 48, child: BookCover(book: book)),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            book.title,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 20),
                     if (entries.isEmpty && (_older || page.hiddenCount == 0))
-                      const Text('No notes yet.'),
-                    for (final entry in entries)
+                      Text(
+                        _older
+                            ? 'No notes yet.'
+                            : 'Save an answer or add a note as you listen.',
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    for (final (index, entry) in entries.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(
@@ -249,6 +266,7 @@ class _NotebookViewState extends State<NotebookView> {
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () => setState(() => _selected = entry.id),
                       ),
+                    ],
                     if (!_older && page.hiddenCount > 0)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 16),

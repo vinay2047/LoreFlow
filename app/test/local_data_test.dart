@@ -154,6 +154,17 @@ void main() {
     },
   );
 
+  test('Night mode persists both explicit choices across restarts', () {
+    expect(store.nightMode, isNull);
+    for (final value in [true, false]) {
+      store.setNightMode(value);
+      store.close();
+      database = sqlite3.open(path);
+      store = LocalData(database);
+      expect(store.nightMode, value);
+    }
+  });
+
   test('version-one saved content survives update and restart', () {
     final previous = note('previous', 3, book: oldEdition);
     store.saveNote(previous);

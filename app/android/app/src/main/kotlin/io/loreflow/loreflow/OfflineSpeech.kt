@@ -109,7 +109,7 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
         ready = true
     }
 
-    fun capture(complete: (String?) -> Unit) {
+    fun capture(onReady: () -> Unit, complete: (String?) -> Unit) {
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(application) || !ensureFocus()) {
             complete(null)
             return
@@ -120,7 +120,11 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
             val instance = SpeechRecognizer.createOnDeviceSpeechRecognizer(application)
             recognizer = instance
             instance.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (recognizer !== instance) return
+                    Log.d("LoreFlowSpeech", "On-device question capture ready")
+                    onReady()
+                }
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit

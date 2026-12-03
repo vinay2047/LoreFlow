@@ -35,7 +35,7 @@ class MemoryProgress implements ProgressStorage {
   }
 }
 
-class FakeNarration implements Narration {
+class FakeNarration implements Narration, WakePhrase {
   final controller = StreamController<PlaybackReport>.broadcast();
   final commands = <String>[];
   var position = 0;
@@ -44,9 +44,27 @@ class FakeNarration implements Narration {
   var current = 'session-a';
   var ranges = <PlayedRange>[];
   Completer<void>? settleSeek;
+  int? wakeRun;
 
   @override
   Stream<PlaybackReport> get events => controller.stream;
+
+  @override
+  Stream<WakeEvent> get wakeEvents => const Stream.empty();
+
+  @override
+  Future<void> configureWake(
+    String sessionId, {
+    required bool enabled,
+    required bool visible,
+    bool requestPermission = false,
+  }) async {}
+
+  @override
+  Future<PlaybackReport?> pauseForWake(String sessionId, int run) async {
+    if (sessionId != current || run != wakeRun || !isPlaying) return null;
+    return pause(sessionId, forHelp: true);
+  }
 
   PlaybackReport _report(PlaybackCause cause, {bool wasPlaying = false}) =>
       PlaybackReport(
@@ -85,6 +103,7 @@ class FakeNarration implements Narration {
 
   @override
   Future<PlaybackReport> pause(String sessionId, {bool forHelp = false}) async {
+    wakeRun = null;
     commands.add(forHelp ? 'helpPause' : 'pause');
     final wasPlaying = isPlaying;
     isPlaying = false;
@@ -108,6 +127,7 @@ class FakeNarration implements Narration {
     bool automatic = false,
   }) async {
     commands.add(automatic ? 'rewind' : 'seek');
+    wakeRun = null;
     await settleSeek?.future;
     position = positionMs;
     return _report(automatic ? PlaybackCause.autoSeek : PlaybackCause.seek);
@@ -125,11 +145,16 @@ class FakeSpeech implements PhoneSpeech {
   FakeSpeech(this.commands);
   final List<String> commands;
   final captures = <Completer<String?>>[];
+  final captureReadiness = <void Function()>[];
   final utterances = <({String id, String text, Completer<bool> completion})>[];
 
   @override
-  Future<String?> capture(String playerSession) {
+  Future<String?> capture(
+    String playerSession, {
+    required void Function() onReady,
+  }) {
     commands.add('capture');
+    captureReadiness.add(onReady);
     final completion = Completer<String?>();
     captures.add(completion);
     return completion.future;
@@ -252,6 +277,73 @@ void main() {
     audio.confirmed(position, [(startMs: 0, endMs: position)]);
     await flush();
   }
+
+  test(
+    'wake and tap open one turn and wait for recognizer readiness',
+    () async {
+      await at(3000);
+      audio.wakeRun = 19;
+      final wake = help.ask(wakeRun: 19);
+      await help.ask();
+      await flush();
+
+      expect(
+        audio.commands.where((command) => command == 'helpPause'),
+        hasLength(1),
+      );
+      expect(help.turn!.cutoffMs, 3000);
+      expect(help.turn!.listening, isFalse);
+      speech.captureReadiness.single();
+      expect(help.turn!.listening, isTrue);
+      await help.ask();
+      expect(speech.captures, hasLength(1));
+
+      speech.captures.single.complete('Who spoke?');
+      await flush();
+      expect(service.calls.single.input.identity.cutoffMs, 3000);
+      service.calls.single.answer();
+      await flush();
+      speech.utterances.single.completion.complete(true);
+      await wake;
+      expect(playback.isPlaying, isTrue);
+    },
+  );
+
+  test(
+    'a detection queued across a seek cannot pause the new position',
+    () async {
+      await at(3000);
+      audio.wakeRun = 19;
+      audio.settleSeek = Completer<void>();
+      final seek = playback.seek(7000);
+      final wake = help.ask(wakeRun: 19);
+      await flush();
+      audio.settleSeek!.complete();
+      await seek;
+      await wake;
+
+      expect(playback.isPlaying, isTrue);
+      expect(playback.positionMs, 7000);
+      expect(help.turn, isNull);
+      expect(speech.captures, isEmpty);
+    },
+  );
+
+  test(
+    'a tap already opening Ask takes precedence over a queued detection',
+    () async {
+      await at(3000);
+      audio.wakeRun = 19;
+      final tap = help.ask();
+      await help.ask(wakeRun: 19);
+      await flush();
+
+      expect(speech.captures, hasLength(1));
+      speech.captures.single.complete(null);
+      await tap;
+      expect(help.turn!.phase, HelpPhase.entry);
+    },
+  );
 
   test('settles a seek and pauses before capture, then submits one final transcript', () async {
     await at(3000);

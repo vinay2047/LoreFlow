@@ -13,35 +13,11 @@ import 'local_data.dart';
 import 'notebook_view.dart';
 import 'playback.dart';
 import 'time_labels.dart';
-
-const ink = Color(0xff172433);
-const paper = Color(0xfff8f4ed);
-const slate = Color(0xff4d5c64);
-const copper = Color(0xff965035);
+import 'listening_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const LoreFlow());
-}
-
-ThemeData _theme() {
-  final color = ColorScheme.fromSeed(
-    seedColor: copper,
-    brightness: Brightness.light,
-    surface: paper,
-  );
-  return ThemeData(
-    colorScheme: color.copyWith(primary: copper, onSurface: ink),
-    scaffoldBackgroundColor: paper,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: paper,
-      foregroundColor: ink,
-    ),
-    useMaterial3: true,
-    inputDecorationTheme: const InputDecorationTheme(
-      border: OutlineInputBorder(),
-    ),
-  );
 }
 
 typedef _AppState = ({
@@ -60,10 +36,17 @@ class LoreFlow extends StatefulWidget {
 class _LoreFlowState extends State<LoreFlow> {
   final _device = AndroidDevice();
   late final Future<_AppState> _initial = _load();
+  var _themeMode = ThemeMode.system;
+
+  void _applyNightMode(bool enabled) {
+    setState(() => _themeMode = enabled ? ThemeMode.dark : ThemeMode.light);
+  }
 
   Future<_AppState> _load() async {
     final books = await loadLibrary(rootBundle.loadString);
     final data = LocalData(sqlite3.open(await _device.databasePath()));
+    final nightMode = data.nightMode;
+    if (mounted && nightMode != null) _applyNightMode(nightMode);
     return (books: books, localData: data, progress: ProgressRepository(data));
   }
 
@@ -71,7 +54,9 @@ class _LoreFlowState extends State<LoreFlow> {
   Widget build(BuildContext context) => MaterialApp(
     title: 'LoreFlow',
     debugShowCheckedModeBanner: false,
-    theme: _theme(),
+    theme: listeningTheme(Brightness.light),
+    darkTheme: listeningTheme(Brightness.dark),
+    themeMode: _themeMode,
     home: FutureBuilder<_AppState>(
       future: _initial,
       builder: (context, snapshot) {
@@ -84,6 +69,7 @@ class _LoreFlowState extends State<LoreFlow> {
             narration: _device,
             speech: _device,
             transport: DeviceHelpTransport.forDemo(debugBuild: kDebugMode),
+            onNightModeChanged: _applyNightMode,
           );
         }
         return Scaffold(
@@ -108,6 +94,7 @@ class LibraryView extends StatefulWidget {
     required this.narration,
     required this.speech,
     required this.transport,
+    this.onNightModeChanged,
   });
 
   final List<Book> books;
@@ -116,6 +103,7 @@ class LibraryView extends StatefulWidget {
   final Narration narration;
   final PhoneSpeech speech;
   final HelpTransport transport;
+  final ValueChanged<bool>? onNightModeChanged;
 
   @override
   State<LibraryView> createState() => _LibraryViewState();
@@ -124,7 +112,7 @@ class LibraryView extends StatefulWidget {
 class _LibraryViewState extends State<LibraryView> {
   var _opening = false;
 
-  Future<void> _open(Book book) async {
+  Future<void> _open(Book book, {bool resume = false}) async {
     if (_opening) return;
     setState(() => _opening = true);
     try {
@@ -132,6 +120,7 @@ class _LibraryViewState extends State<LibraryView> {
         MaterialPageRoute(
           builder: (context) => PlayerView(
             book: book,
+            autoPlay: resume,
             data: widget.data,
             progress: widget.progress,
             narration: widget.narration,
@@ -150,79 +139,250 @@ class _LibraryViewState extends State<LibraryView> {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, refresh) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            child: SwitchListTile(
-              title: const Text('Rewind after spoken help'),
-              subtitle: const Text('Resume narration five seconds earlier.'),
-              value: widget.data.rewindEnabled,
-              onChanged: (value) {
-                try {
-                  widget.data.setRewindEnabled(value);
-                  refresh(() {});
-                } on Exception {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('The setting could not be saved.'),
+        builder: (context, refresh) {
+          void update(VoidCallback save) {
+            try {
+              save();
+              refresh(() {});
+            } on Exception {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('The setting could not be saved.'),
+                ),
+              );
+            }
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
+                    title: const Text('Night mode'),
+                    secondary: const Icon(Icons.dark_mode_outlined),
+                    value:
+                        widget.data.nightMode ??
+                        (Theme.of(context).brightness == Brightness.dark),
+                    onChanged: (value) => update(() {
+                      widget.data.setNightMode(value);
+                      widget.onNightModeChanged?.call(value);
+                    }),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Rewind after spoken help'),
+                    subtitle: const Text(
+                      'Resume narration five seconds earlier.',
                     ),
-                  );
-                }
-              },
+                    value: widget.data.rewindEnabled,
+                    onChanged: (value) =>
+                        update(() => widget.data.setRewindEnabled(value)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final shelf = [
+      for (final book in widget.books)
+        (book: book, progress: widget.progress.read(book.key)),
+    ];
+    final active =
+        shelf.where((item) {
+          final position = item.progress?.positionMs ?? 0;
+          return position > 0 && position < item.book.durationMs;
+        }).toList()..sort(
+          (a, b) => (b.progress!.updatedAt ?? 0).compareTo(
+            a.progress!.updatedAt ?? 0,
+          ),
+        );
+    final featured = active.firstOrNull;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.auto_stories_outlined),
+            SizedBox(width: 8),
+            Text('LoreFlow', style: TextStyle(fontFamily: 'Literata')),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Listening settings',
+            onPressed: _settings,
+            icon: const Icon(Icons.tune_rounded),
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+              children: [
+                Text('Your library', style: theme.textTheme.displaySmall),
+                const SizedBox(height: 8),
+                Text(
+                  shelf.length == 1
+                      ? '1 audiobook'
+                      : '${shelf.length} audiobooks',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                if (featured != null) ...[
+                  const SizedBox(height: 28),
+                  _ResumePanel(
+                    book: featured.book,
+                    position: featured.progress!.positionMs,
+                    onResume: _opening
+                        ? null
+                        : () => _open(featured.book, resume: true),
+                  ),
+                ],
+                const SizedBox(height: 30),
+                if (shelf.isEmpty)
+                  const Text('This build has no bundled audiobooks.')
+                else ...[
+                  if (featured != null) ...[
+                    Text('Audiobooks', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 14),
+                  ],
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 16.0;
+                      final columns = constraints.maxWidth >= 290 ? 2 : 1;
+                      final width =
+                          (constraints.maxWidth - gap * (columns - 1)) /
+                          columns;
+                      return Column(
+                        spacing: 20,
+                        children: [
+                          for (
+                            var start = 0;
+                            start < shelf.length;
+                            start += columns
+                          )
+                            IntrinsicHeight(
+                              child: Row(
+                                spacing: gap,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final item
+                                      in shelf.skip(start).take(columns))
+                                    SizedBox(
+                                      width: width,
+                                      child: _LibraryTile(
+                                        book: item.book,
+                                        position:
+                                            item.progress?.positionMs ?? 0,
+                                        onTap: _opening
+                                            ? null
+                                            : () => _open(item.book),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ],
             ),
           ),
         ),
       ),
     );
   }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text(
-        'LoreFlow',
-        style: TextStyle(fontWeight: FontWeight.w800),
-      ),
-      actions: [
-        IconButton(
-          tooltip: 'Listening settings',
-          onPressed: _settings,
-          icon: const Icon(Icons.tune_rounded),
-        ),
-      ],
-    ),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 36, 20, 28),
-            children: [
-              Text('Your library', style: _serif(context, 42)),
-              const SizedBox(height: 28),
-              if (widget.books.isEmpty)
-                const Text('This build has no bundled audiobooks.'),
-              for (final book in widget.books) ...[
-                _LibraryTile(
-                  book: book,
-                  position: widget.progress.read(book.key)?.positionMs,
-                  onTap: _opening ? null : () => _open(book),
-                ),
-                const SizedBox(height: 14),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
-TextStyle _serif(BuildContext context, double size) => Theme.of(context)
-    .textTheme
-    .headlineMedium!
-    .copyWith(fontFamily: 'serif', fontSize: size, height: 1.12, color: ink);
+class _ResumePanel extends StatelessWidget {
+  const _ResumePanel({
+    required this.book,
+    required this.position,
+    required this.onResume,
+  });
+
+  final Book book;
+  final int position;
+  final VoidCallback? onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      color: colors.primaryContainer,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Continue listening',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: colors.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                SizedBox(width: 68, child: BookCover(book: book)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    book.title,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: colors.onPrimaryContainer,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            LinearProgressIndicator(
+              value: position / book.durationMs,
+              backgroundColor: colors.outlineVariant,
+              borderRadius: BorderRadius.circular(4),
+              minHeight: 4,
+              semanticsLabel: 'Position in audiobook',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${timeLabel(position)} of ${timeLabel(book.durationMs)}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: onResume,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Resume'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _LibraryTile extends StatelessWidget {
   const _LibraryTile({
@@ -232,88 +392,59 @@ class _LibraryTile extends StatelessWidget {
   });
 
   final Book book;
-  final int? position;
+  final int position;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: const Color(0xfffffcf6),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
-      side: const BorderSide(color: Color(0xffe0d9cc)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final status = position >= book.durationMs
+        ? 'At end'
+        : position > 0
+        ? 'At ${timeLabel(position)}'
+        : durationLabel(book.durationMs);
+    return Material(
+      color: colors.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _BookMark(title: book.title, size: 72),
-            const SizedBox(width: 16),
+            BookCover(book: book, radius: 0),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(book.title, style: _serif(context, 22)),
-                  const SizedBox(height: 5),
-                  Text('${book.author} · ${durationLabel(book.durationMs)}'),
-                  const SizedBox(height: 10),
-                  Text(
-                    position == null
-                        ? 'Start listening'
-                        : 'Resume at ${timeLabel(position!)}',
-                    style: const TextStyle(
-                      color: copper,
-                      fontWeight: FontWeight.w700,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        book.title,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontFamily: 'Literata',
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 6),
+                    Text(
+                      book.author,
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      status,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.primary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, color: slate),
           ],
-        ),
-      ),
-    ),
-  );
-}
-
-class _BookMark extends StatelessWidget {
-  const _BookMark({required this.title, required this.size});
-
-  final String title;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = [
-      const Color(0xff263b4a),
-      const Color(0xff684c52),
-      const Color(0xff465642),
-    ];
-    final color =
-        palette[title.codeUnits.fold(0, (total, next) => total + next) %
-            palette.length];
-    return ExcludeSemantics(
-      child: Container(
-        width: size,
-        height: size * 1.14,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        padding: EdgeInsets.all(size * 0.1),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xffc5ac7d)),
-            borderRadius: BorderRadius.circular(5),
-          ),
-          child: Icon(
-            Icons.auto_stories_outlined,
-            color: const Color(0xfff0dbb6),
-            size: size * 0.4,
-          ),
         ),
       ),
     );
@@ -329,9 +460,11 @@ class PlayerView extends StatefulWidget {
     required this.narration,
     required this.speech,
     required this.transport,
+    this.autoPlay = false,
   });
 
   final Book book;
+  final bool autoPlay;
   final LocalData data;
   final ProgressRepository progress;
   final Narration narration;
@@ -347,11 +480,21 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   late final HelpSession _help;
   late final StreamSubscription<PlaybackCause> _playbackEvents;
   late final StreamSubscription<void> _helpEvents;
+  StreamSubscription<WakeEvent>? _wakeEvents;
+  WakePhrase? _wake;
+  var _wakeEnabled = false;
+  var _wakeStatus = WakeStatus.idle;
+  int? _wakeRun;
+  var _covered = false;
+  var _playbackActions = 0;
   var _ready = false;
   var _closing = false;
   var _mayPop = false;
   var _failed = false;
   double? _scrub;
+  final _helpPanelKey = GlobalKey();
+  HelpTurn? _visibleTurn;
+  HelpPhase? _visibleHelpPhase;
 
   @override
   void initState() {
@@ -369,12 +512,55 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       rewind: () => widget.data.rewindEnabled,
     );
     WidgetsBinding.instance.addObserver(this);
+    final narration = widget.narration;
+    if (narration is WakePhrase) {
+      _wake = narration as WakePhrase;
+      _wakeEnabled = widget.data.wakeEnabled;
+      _wakeEvents = _wake!.wakeEvents.listen(
+        _onWake,
+        onError: (Object _) {
+          if (mounted) setState(() => _wakeStatus = WakeStatus.unavailable);
+        },
+      );
+    }
     _playbackEvents = _playback.changes.listen((cause) {
       if (cause == PlaybackCause.failed) _failed = true;
       if (mounted) setState(() {});
     });
     _helpEvents = _help.changes.listen((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      final turn = _help.turn;
+      final phase = turn?.phase;
+      final reveal =
+          turn != null &&
+          (!identical(turn, _visibleTurn) ||
+              (phase != _visibleHelpPhase &&
+                  (phase == HelpPhase.capture || phase == HelpPhase.entry)));
+      setState(() {
+        _visibleTurn = turn;
+        _visibleHelpPhase = phase;
+      });
+      if (reveal) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final panel = _helpPanelKey.currentContext;
+          if (!mounted ||
+              panel == null ||
+              !identical(turn, _help.turn) ||
+              phase != turn.phase) {
+            return;
+          }
+          unawaited(
+            Scrollable.ensureVisible(
+              panel,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              duration: MediaQuery.disableAnimationsOf(panel)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+            ),
+          );
+        });
+      }
     });
     unawaited(_open());
   }
@@ -382,7 +568,10 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   Future<void> _open() async {
     try {
       await _playback.open();
-      if (mounted) setState(() => _ready = true);
+      if (!mounted || _closing) return;
+      setState(() => _ready = true);
+      if (_wakeEnabled) unawaited(_configureWake());
+      if (widget.autoPlay) await _action(_help.play);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
@@ -391,6 +580,7 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   Future<void> _exit() async {
     if (_closing) return;
     setState(() => _closing = true);
+    unawaited(_configureWake());
     try {
       await _help.close();
       await _playback.close();
@@ -407,12 +597,76 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   }
 
   Future<void> _action(Future<void> Function() operation) async {
+    _playbackActions++;
+    unawaited(_configureWake());
     try {
       await operation();
     } catch (_) {
       if (mounted && !_closing)
         _message('The audio player could not finish this action.');
+    } finally {
+      _playbackActions--;
+      if (mounted) unawaited(_configureWake());
     }
+  }
+
+  bool get _playerVisible =>
+      _ready &&
+      !_closing &&
+      !_covered &&
+      _scrub == null &&
+      _playbackActions == 0;
+
+  Future<void> _configureWake({bool requestPermission = false}) async {
+    final wake = _wake;
+    if (wake == null || !_ready) return;
+    if (!_wakeEnabled || !_playerVisible) _wakeRun = null;
+    try {
+      await wake.configureWake(
+        _playback.id,
+        enabled: _wakeEnabled,
+        visible: _playerVisible,
+        requestPermission: requestPermission,
+      );
+    } on Exception {
+      if (mounted) setState(() => _wakeStatus = WakeStatus.unavailable);
+    }
+  }
+
+  void _onWake(WakeEvent event) {
+    if (!mounted || !_wakeEnabled || event.sessionId != _playback.id) return;
+    if (event.status == WakeStatus.detected) {
+      if (event.run == null ||
+          event.run != _wakeRun ||
+          !_playerVisible ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      setState(() {
+        _wakeRun = null;
+        _wakeStatus = WakeStatus.idle;
+      });
+      unawaited(_help.ask(wakeRun: event.run));
+      return;
+    }
+    setState(() {
+      _wakeStatus = event.status;
+      _wakeRun = event.status == WakeStatus.listening ? event.run : null;
+    });
+  }
+
+  void _toggleWake(bool enabled) {
+    try {
+      widget.data.setWakeEnabled(enabled);
+    } on Exception {
+      _message('The Hey Genie setting could not be saved.');
+      return;
+    }
+    setState(() {
+      _wakeEnabled = enabled;
+      _wakeStatus = WakeStatus.idle;
+    });
+    unawaited(_configureWake(requestPermission: enabled));
   }
 
   @override
@@ -429,6 +683,7 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_playbackEvents.cancel());
     unawaited(_helpEvents.cancel());
+    unawaited(_wakeEvents?.cancel());
     if (!_closing) {
       unawaited(_help.close());
       unawaited(_playback.close().catchError((Object _) {}));
@@ -441,6 +696,8 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
           .showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _recap() async {
+    _covered = true;
+    unawaited(_configureWake());
     final mode = await showModalBottomSheet<HelpMode>(
       context: context,
       showDragHandle: true,
@@ -463,7 +720,13 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (mode != null && mounted && !_closing) await _help.recap(mode);
+    if (!mounted || _closing) return;
+    _covered = false;
+    if (mode != null) {
+      await _action(() => _help.recap(mode));
+    } else {
+      unawaited(_configureWake());
+    }
   }
 
   void _saveHelp(HelpTurn turn) {
@@ -495,17 +758,24 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     }
   }
 
-  void _openNotebook() {
-    Navigator.of(context).push<void>(
+  Future<void> _openNotebook() async {
+    _covered = true;
+    unawaited(_configureWake());
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) =>
             NotebookView(data: widget.data, playback: _playback),
       ),
     );
+    if (!mounted || _closing) return;
+    _covered = false;
+    unawaited(_configureWake());
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final book = widget.book;
     final position = _playback.positionMs;
     final ready = _ready && !_closing && !_failed;
@@ -528,137 +798,205 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 22, 20, 32),
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      _BookMark(title: book.title, size: 82),
-                      const SizedBox(width: 18),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(book.title, style: _serif(context, 28)),
-                            const SizedBox(height: 7),
-                            Text(book.author),
-                            const SizedBox(height: 3),
-                            Text(
-                              'Read by ${book.narrator}',
-                              style: const TextStyle(color: slate),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final jacketWidth = (constraints.maxHeight * .41).clamp(
+                    150.0,
+                    318.0,
+                  );
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: jacketWidth,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: colors.tertiaryContainer,
+                              borderRadius: BorderRadius.circular(18),
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 28),
-                  if (_failed)
-                    const Text(
-                      'This recording could not be played. Open the title again from the library.',
-                    )
-                  else if (!_ready)
-                    const LinearProgressIndicator(),
-                  if (ready) ...[
-                    Text(
-                      book.chapterAt(position).label,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Slider(
-                      label: timeLabel((_scrub ?? position.toDouble()).round()),
-                      semanticFormatterCallback: (value) =>
-                          'Seek to ${timeLabel(value.round())}',
-                      value: _scrub ?? position.toDouble(),
-                      max: book.durationMs.toDouble(),
-                      onChanged: (value) => setState(() => _scrub = value),
-                      onChangeEnd: (value) async {
-                        await _action(() => _help.seek(value.round()));
-                        if (mounted) setState(() => _scrub = null);
-                      },
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(timeLabel(position)),
-                        Text(timeLabel(book.durationMs)),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          tooltip: 'Back 10 seconds',
-                          onPressed: () =>
-                              _action(() => _help.seek(position - 10000)),
-                          icon: const Icon(Icons.replay_10_rounded),
-                          iconSize: 30,
-                        ),
-                        const SizedBox(width: 18),
-                        IconButton.filled(
-                          tooltip: _playback.isPlaying ? 'Pause' : 'Play',
-                          iconSize: 36,
-                          padding: const EdgeInsets.all(16),
-                          onPressed: () => _action(() async {
-                            if (_playback.isPlaying) {
-                              await _playback.pause();
-                            } else if ((_playback.ended ||
-                                    position >= book.durationMs) &&
-                                !_help.working) {
-                              await _help.seek(0);
-                              await _help.play();
-                            } else {
-                              await _help.play();
-                            }
-                          }),
-                          icon: Icon(
-                            _playback.isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
+                            child: BookCover(book: book, radius: 10),
                           ),
                         ),
-                        const SizedBox(width: 66),
+                        const SizedBox(height: 16),
+                        Text(
+                          book.title,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${book.author} · Read by ${book.narrator}',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        if (_failed)
+                          const Text(
+                            'This recording could not be played. Open the title again from the library.',
+                          )
+                        else if (!_ready)
+                          const LinearProgressIndicator(),
+                        if (ready) ...[
+                          Text(
+                            book.chapterAt(position).label,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: colors.primary,
+                            ),
+                          ),
+                          Slider(
+                            label: timeLabel(
+                              (_scrub ?? position.toDouble()).round(),
+                            ),
+                            semanticFormatterCallback: (value) =>
+                                'Seek to ${timeLabel(value.round())}',
+                            value: _scrub ?? position.toDouble(),
+                            max: book.durationMs.toDouble(),
+                            onChangeStart: (value) {
+                              setState(() => _scrub = value);
+                              unawaited(_configureWake());
+                            },
+                            onChanged: (value) =>
+                                setState(() => _scrub = value),
+                            onChangeEnd: (value) async {
+                              await _action(() => _help.seek(value.round()));
+                              if (mounted) {
+                                setState(() => _scrub = null);
+                                unawaited(_configureWake());
+                              }
+                            },
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                timeLabel(
+                                  (_scrub ?? position.toDouble()).round(),
+                                ),
+                              ),
+                              Text(timeLabel(book.durationMs)),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IconButton(
+                                tooltip: 'Back 10 seconds',
+                                onPressed: () =>
+                                    _action(() => _help.seek(position - 10000)),
+                                icon: const Icon(Icons.replay_10_rounded),
+                                iconSize: 30,
+                              ),
+                              const SizedBox(width: 18),
+                              IconButton.filled(
+                                tooltip: _playback.isPlaying ? 'Pause' : 'Play',
+                                iconSize: 36,
+                                padding: const EdgeInsets.all(16),
+                                onPressed: () => _action(() async {
+                                  if (_playback.isPlaying) {
+                                    await _playback.pause();
+                                  } else if ((_playback.ended ||
+                                          position >= book.durationMs) &&
+                                      !_help.working) {
+                                    await _help.seek(0);
+                                    await _help.play();
+                                  } else {
+                                    await _help.play();
+                                  }
+                                }),
+                                icon: Icon(
+                                  _playback.isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                ),
+                              ),
+                              const SizedBox(width: 18),
+                              IconButton(
+                                tooltip: 'Forward 10 seconds',
+                                onPressed: () =>
+                                    _action(() => _help.seek(position + 10000)),
+                                icon: const Icon(Icons.forward_10_rounded),
+                                iconSize: 30,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          if (_playback.saveFailed)
+                            const Text(
+                              'Recent progress could not be saved. LoreFlow will retry.',
+                            ),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.tonalIcon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: colors.tertiaryContainer,
+                                  foregroundColor: colors.onTertiaryContainer,
+                                ),
+                                onPressed: _help.working
+                                    ? null
+                                    : () => _help.ask(),
+                                icon: const Icon(Icons.mic_none_rounded),
+                                label: const Text('Ask'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _recap,
+                                icon: const Icon(Icons.subject_rounded),
+                                label: const Text('Recap'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _openNotebook,
+                                icon: const Icon(Icons.bookmark_border_rounded),
+                                label: const Text('Notebook'),
+                              ),
+                            ],
+                          ),
+                          if (_wake != null)
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Hey Genie'),
+                              subtitle: _wakeEnabled
+                                  ? Semantics(
+                                      liveRegion: true,
+                                      child: Text(switch (_wakeStatus) {
+                                        WakeStatus.listening =>
+                                          'Listening for “Hey Genie”',
+                                        WakeStatus.starting =>
+                                          'Starting voice activation…',
+                                        WakeStatus.unavailable =>
+                                          'Voice activation unavailable',
+                                        _ => 'Listens during narration',
+                                      }),
+                                    )
+                                  : null,
+                              value: _wakeEnabled,
+                              onChanged: _toggleWake,
+                            ),
+                          if (turn != null) ...[
+                            const SizedBox(height: 20),
+                            KeyedSubtree(
+                              key: _helpPanelKey,
+                              child: _HelpPanel(
+                                key: ObjectKey(turn),
+                                turn: turn,
+                                help: _help,
+                                onSave: () => _saveHelp(turn),
+                              ),
+                            ),
+                          ],
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    if (_playback.saveFailed)
-                      const Text(
-                        'Recent progress could not be saved. LoreFlow will retry.',
-                      ),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.tonalIcon(
-                          onPressed: () => _help.ask(),
-                          icon: const Icon(Icons.mic_none_rounded),
-                          label: const Text('Ask'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _recap,
-                          icon: const Icon(Icons.subject_rounded),
-                          label: const Text('Recap'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _openNotebook,
-                          icon: const Icon(Icons.bookmark_border_rounded),
-                          label: const Text('Notebook'),
-                        ),
-                      ],
-                    ),
-                    if (turn != null) ...[
-                      const SizedBox(height: 20),
-                      _HelpPanel(
-                        key: ObjectKey(turn),
-                        turn: turn,
-                        help: _help,
-                        onSave: () => _saveHelp(turn),
-                      ),
-                    ],
-                  ],
-                ],
+                  );
+                },
               ),
             ),
           ),
@@ -722,7 +1060,7 @@ class _HelpPanelState extends State<_HelpPanel> {
       HelpMode.question => null,
     };
     return Card(
-      color: const Color(0xfffffcf6),
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
       elevation: 0,
       margin: EdgeInsets.zero,
       child: Padding(
@@ -742,7 +1080,12 @@ class _HelpPanelState extends State<_HelpPanel> {
               Semantics(liveRegion: true, child: Text(notice)),
             switch (turn.phase) {
               HelpPhase.opening => const Text('Pausing narration…'),
-              HelpPhase.capture => const Text('Listening…'),
+              HelpPhase.capture => Semantics(
+                liveRegion: true,
+                child: Text(
+                  turn.listening ? 'Listening…' : 'Opening microphone…',
+                ),
+              ),
               HelpPhase.waiting => const Text('Finding an answer…'),
               HelpPhase.speaking ||
               HelpPhase.result when result != null => Semantics(
@@ -755,7 +1098,11 @@ class _HelpPanelState extends State<_HelpPanel> {
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text(
                           '$recapTitle · through ${timeLabel(turn.cutoffMs)}',
-                          style: const TextStyle(color: slate),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       ),
                     Text(
@@ -767,7 +1114,11 @@ class _HelpPanelState extends State<_HelpPanel> {
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
                           '${source.chapterLabel} · ${timeLabel(source.startMs)}',
-                          style: const TextStyle(color: slate),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                       ),
                     if (result.options.isNotEmpty)

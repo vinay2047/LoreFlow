@@ -8,11 +8,13 @@ final class ProgressSnapshot {
     required this.positionMs,
     required Iterable<PlayedRange> ranges,
     required this.revision,
+    this.updatedAt,
   }) : ranges = List.unmodifiable(ranges);
 
   final int positionMs;
   final List<PlayedRange> ranges;
   final int revision;
+  final int? updatedAt;
 }
 
 enum NoteKind { question, recapRecent, recapStory, personal, theory }
@@ -172,7 +174,7 @@ final class LocalData implements ProgressStorage {
   ProgressSnapshot? loadProgress(BookKey book) {
     final identity = [book.bookId, book.version];
     final rows = _db.select(
-      'SELECT position_ms, revision FROM progress WHERE book_id = ? AND version = ?',
+      'SELECT position_ms, revision, updated_at FROM progress WHERE book_id = ? AND version = ?',
       identity,
     );
     if (rows.isEmpty) return null;
@@ -183,6 +185,7 @@ final class LocalData implements ProgressStorage {
     return ProgressSnapshot(
       positionMs: rows.single['position_ms'] as int,
       revision: rows.single['revision'] as int,
+      updatedAt: rows.single['updated_at'] as int,
       ranges: ranges.map(
         (row) => (startMs: row['start_ms'] as int, endMs: row['end_ms'] as int),
       ),
@@ -206,7 +209,7 @@ final class LocalData implements ProgressStorage {
             ...identity,
             snapshot.positionMs,
             snapshot.revision,
-            DateTime.now().millisecondsSinceEpoch,
+            snapshot.updatedAt ?? DateTime.now().millisecondsSinceEpoch,
           ],
         );
         if (_db.updatedRows == 0) return;
@@ -350,14 +353,27 @@ final class LocalData implements ProgressStorage {
     [entry.id, entry.book.bookId, entry.book.version],
   );
 
-  bool get rewindEnabled =>
-      _db
-          .select("SELECT value FROM preference WHERE setting = 'rewind'")
-          .firstOrNull?['value'] ==
-      1;
+  bool get rewindEnabled => _readPreference('rewind') ?? false;
 
-  void setRewindEnabled(bool value) => _db.execute(
-    "INSERT OR REPLACE INTO preference (setting, value) VALUES ('rewind', ?)",
-    [value ? 1 : 0],
+  void setRewindEnabled(bool value) => _writePreference('rewind', value);
+
+  bool get wakeEnabled => _readPreference('hey_genie') ?? false;
+
+  void setWakeEnabled(bool value) => _writePreference('hey_genie', value);
+
+  bool? get nightMode => _readPreference('night_mode');
+
+  void setNightMode(bool value) => _writePreference('night_mode', value);
+
+  bool? _readPreference(String setting) {
+    final row = _db.select('SELECT value FROM preference WHERE setting = ?', [
+      setting,
+    ]).firstOrNull;
+    return row == null ? null : row['value'] == 1;
+  }
+
+  void _writePreference(String setting, bool value) => _db.execute(
+    'INSERT OR REPLACE INTO preference (setting, value) VALUES (?, ?)',
+    [setting, value ? 1 : 0],
   );
 }

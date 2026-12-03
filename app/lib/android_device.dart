@@ -6,19 +6,21 @@ import 'dart:typed_data' show BytesBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'help_client.dart' show demoServiceHost;
 import 'help_session.dart';
 import 'library.dart';
 import 'playback.dart';
 import 'played_history.dart';
 
-final class AndroidDevice implements Narration, PhoneSpeech {
+final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
   AndroidDevice({Uri? kokoroEndpoint})
     : _kokoroEndpoint =
           kokoroEndpoint ??
-          (kDebugMode ? Uri.parse('http://10.0.2.2:8002/v1/speech') : null);
+          (kDebugMode ? Uri.http('$demoServiceHost:8002', '/v1/speech') : null);
 
   static const _device = MethodChannel('io.loreflow/device');
   static const _playback = EventChannel('io.loreflow/device/playback');
+  static const _voice = EventChannel('io.loreflow/device/voice');
   static const _maxSpeechBytes = 1500000;
 
   final Uri? _kokoroEndpoint;
@@ -29,6 +31,35 @@ final class AndroidDevice implements Narration, PhoneSpeech {
       .receiveBroadcastStream()
       .where((event) => event is Map)
       .map((event) => _decode(event as Map));
+
+  late final Stream<Map> _voiceEvents = _voice
+      .receiveBroadcastStream()
+      .where((event) => event is Map)
+      .cast<Map>();
+
+  @override
+  late final Stream<WakeEvent> wakeEvents = _voiceEvents
+      .where((event) => event['status'] != 'captureReady')
+      .map(
+        (event) => (
+          sessionId: event['sessionId'] as String,
+          status: WakeStatus.values.byName(event['status'] as String),
+          run: event['run'] as int?,
+        ),
+      );
+
+  @override
+  Future<void> configureWake(
+    String sessionId, {
+    required bool enabled,
+    required bool visible,
+    bool requestPermission = false,
+  }) => _device.invokeMethod<void>('configureWake', {
+    'sessionId': sessionId,
+    'enabled': enabled,
+    'visible': visible,
+    'requestPermission': requestPermission,
+  });
 
   Future<String> databasePath() async =>
       (await _device.invokeMethod<String>('databasePath'))!;
@@ -79,6 +110,16 @@ final class AndroidDevice implements Narration, PhoneSpeech {
       _report('pause', sessionId, {'forHelp': forHelp});
 
   @override
+  Future<PlaybackReport?> pauseForWake(String sessionId, int run) async {
+    final report = await _device.invokeMapMethod('pause', {
+      'sessionId': sessionId,
+      'forHelp': true,
+      'wakeRun': run,
+    });
+    return report == null ? null : _decode(report);
+  }
+
+  @override
   Future<PlaybackReport> seek(
     String sessionId,
     int positionMs, {
@@ -92,8 +133,27 @@ final class AndroidDevice implements Narration, PhoneSpeech {
   Future<PlaybackReport> close(String sessionId) => _report('close', sessionId);
 
   @override
-  Future<String?> capture(String playerSession) =>
-      _device.invokeMethod<String>('capture', {'sessionId': playerSession});
+  Future<String?> capture(
+    String playerSession, {
+    required void Function() onReady,
+  }) async {
+    final id = newIdentity();
+    final readiness = _voiceEvents.listen((event) {
+      if (event['status'] == 'captureReady' &&
+          event['sessionId'] == playerSession &&
+          event['captureId'] == id) {
+        onReady();
+      }
+    }, onError: (Object _) {});
+    try {
+      return await _device.invokeMethod<String>('capture', {
+        'sessionId': playerSession,
+        'captureId': id,
+      });
+    } finally {
+      await readiness.cancel();
+    }
+  }
 
   @override
   Future<void> stopCapture() => _device.invokeMethod<void>('stopCapture');

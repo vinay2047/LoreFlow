@@ -1,6 +1,7 @@
 package io.loreflow.loreflow
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -13,6 +14,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -29,11 +31,15 @@ class MainActivity : FlutterActivity() {
     private var host: NarrationService? = null
     private var binding = false
     private var sink: EventChannel.EventSink? = null
+    private var voiceSink: EventChannel.EventSink? = null
     private var speech: OfflineSpeech? = null
+    private val wake by lazy { WakePhrase(this, ::canWake) { voiceSink?.success(it) } }
     private var requestingPermission = false
-    private var pendingCapture: Pair<String, MethodChannel.Result>? = null
+    private data class Capture(val session: String, val id: String?, val result: MethodChannel.Result)
+    private var pendingCapture: Capture? = null
     private var helpActive = false
     private var foreground = false
+    private var resumed = false
     private var activeSession: String? = null
     private val pendingConnection = mutableListOf<Pair<MethodCall, MethodChannel.Result>>()
 
@@ -41,7 +47,10 @@ class MainActivity : FlutterActivity() {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             val service = (binder as NarrationService.LocalBinder).host
             host = service
-            service.events = { sink?.success(it) }
+            service.events = {
+                wake.refresh()
+                sink?.success(it)
+            }
             service.remoteHelpInterrupt = {
                 if (helpActive) {
                     interruptHelp()
@@ -55,12 +64,16 @@ class MainActivity : FlutterActivity() {
 
         override fun onServiceDisconnected(name: ComponentName) {
             host = null
+            wake.refresh()
             interruptHelp()
         }
     }
 
     private val becomingNoisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                wake.refresh()
+            }
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && helpActive) {
                 interruptHelp()
             }
@@ -86,7 +99,10 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         val intent = Intent(this, NarrationService::class.java).setAction(NarrationService.LOCAL_BIND)
         binding = bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        registerReceiver(becomingNoisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+        val interruptions = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY).apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        registerReceiver(becomingNoisy, interruptions,
             Context.RECEIVER_NOT_EXPORTED)
         getSystemService(AudioManager::class.java).registerAudioDeviceCallback(audioDevices, null)
     }
@@ -100,7 +116,23 @@ class MainActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { sink = events }
             override fun onCancel(arguments: Any?) { sink = null }
         })
+        EventChannel(messenger, "$CHANNEL/voice").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                voiceSink = events
+                wake.replayStatus()
+                wake.refresh()
+            }
+            override fun onCancel(arguments: Any?) {
+                voiceSink = null
+                wake.refresh()
+            }
+        })
     }
+
+    private fun canWake(id: String): Boolean = resumed && voiceSink != null && !helpActive &&
+        getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
+        host?.canListenForWake(id) == true
 
     private fun deviceCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -108,13 +140,27 @@ class MainActivity : FlutterActivity() {
                 val path = File(noBackupFilesDir, "loreflow.sqlite")
                 result.success(path.absolutePath)
             }
+            "configureWake" -> {
+                val id = call.argument<String>("sessionId")
+                if (id != null && host?.matches(id) == true) {
+                    val enabled = call.argument<Boolean>("enabled") == true
+                    val visible = call.argument<Boolean>("visible") == true
+                    wake.configure(id, enabled, visible)
+                    if (enabled && visible && resumed && wake.isSupported() &&
+                        call.argument<Boolean>("requestPermission") == true &&
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                    ) requestMicrophone()
+                }
+                result.success(null)
+            }
             "capture" -> {
                 val id = call.argument<String>("sessionId")
                 if (id == null || !foreground || host?.pausedForHelp(id) != true) {
                     result.success(null)
                 } else {
                     helpActive = true
-                    capture(id, result)
+                    wake.refresh()
+                    capture(Capture(id, call.argument<String>("captureId"), result))
                 }
             }
             "stopCapture" -> {
@@ -167,6 +213,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         fun complete(report: Map<String, Any>?) {
+            wake.refresh()
             if (report == null) {
                 result.error("playback", "The audiobook could not be positioned.", null)
             } else {
@@ -196,6 +243,12 @@ class MainActivity : FlutterActivity() {
             }
             "pause" -> {
                 if (!service.matches(id)) { complete(null); return }
+                val wakeRun = call.argument<Int>("wakeRun")
+                if (wakeRun != null && !wake.takeDetection(id, wakeRun)) {
+                    result.success(null)
+                    return
+                }
+                wake.invalidate()
                 val report = service.pause(id)
                 if (report != null && call.argument<Boolean>("forHelp") == true) {
                     helpActive = true
@@ -205,10 +258,14 @@ class MainActivity : FlutterActivity() {
             }
             "seek" -> {
                 if (automatic && speech?.canResume() != true) { complete(null); return }
+                if (service.matches(id)) wake.invalidate()
                 service.seek(id, position, automatic, ::complete)
             }
             "close" -> {
-                if (activeSession == id) stopSpeech()
+                if (activeSession == id) {
+                    wake.configure(id, enabled = false, visible = false)
+                    stopSpeech()
+                }
                 val report = service.close(id)
                 if (activeSession == id) activeSession = null
                 complete(report)
@@ -219,14 +276,28 @@ class MainActivity : FlutterActivity() {
     private fun flutterLoaderPath(asset: String) =
         io.flutter.FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(asset)
 
-    private fun capture(id: String, result: MethodChannel.Result) {
+    private fun capture(request: Capture) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             val engine = speech
-            if (engine == null) result.success(null) else engine.capture { result.success(it) }
+            if (engine == null) {
+                request.result.success(null)
+            } else {
+                engine.capture(onReady = {
+                    request.id?.let {
+                        voiceSink?.success(mapOf(
+                            "sessionId" to request.session, "status" to "captureReady", "captureId" to it,
+                        ))
+                    }
+                }) { request.result.success(it) }
+            }
             return
         }
-        pendingCapture?.second?.success(null)
-        pendingCapture = id to result
+        pendingCapture?.result?.success(null)
+        pendingCapture = request
+        requestMicrophone()
+    }
+
+    private fun requestMicrophone() {
         if (requestingPermission) return
         requestingPermission = true
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION)
@@ -236,19 +307,20 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode != MIC_PERMISSION) return
         requestingPermission = false
-        val (id, result) = pendingCapture ?: return
+        wake.refresh()
+        val request = pendingCapture ?: return
         pendingCapture = null
         if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED &&
-            host?.matches(id) == true && helpActive
+            host?.pausedForHelp(request.session) == true && helpActive && foreground
         ) {
-            capture(id, result)
+            capture(request)
         } else {
-            result.success(null)
+            request.result.success(null)
         }
     }
 
     private fun stopSpeech(keepFocus: Boolean = false) {
-        pendingCapture?.second?.success(null)
+        pendingCapture?.result?.success(null)
         pendingCapture = null
         speech?.cancel(keepFocus)
         if (!keepFocus) helpActive = false
@@ -264,6 +336,18 @@ class MainActivity : FlutterActivity() {
         foreground = true
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        wake.refresh()
+    }
+
+    override fun onPause() {
+        resumed = false
+        wake.refresh()
+        super.onPause()
+    }
+
     override fun onStop() {
         foreground = false
         if (helpActive && !requestingPermission) interruptHelp()
@@ -271,6 +355,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        wake.destroy()
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(audioDevices)
         unregisterReceiver(becomingNoisy)
         activeSession?.let { host?.close(it) }
