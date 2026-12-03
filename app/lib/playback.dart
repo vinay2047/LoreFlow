@@ -63,11 +63,12 @@ typedef WakeEvent = ({String sessionId, WakeStatus status, int? run});
 abstract interface class WakePhrase {
   Stream<WakeEvent> get wakeEvents;
 
+  Future<void> requestWakePermission();
+
   Future<void> configureWake(
     String sessionId, {
     required bool enabled,
     required bool visible,
-    bool requestPermission = false,
   });
 
   Future<PlaybackReport?> pauseForWake(String sessionId, int run);

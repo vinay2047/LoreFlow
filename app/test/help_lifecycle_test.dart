@@ -53,11 +53,13 @@ class FakeNarration implements Narration, WakePhrase {
   Stream<WakeEvent> get wakeEvents => const Stream.empty();
 
   @override
+  Future<void> requestWakePermission() async {}
+
+  @override
   Future<void> configureWake(
     String sessionId, {
     required bool enabled,
     required bool visible,
-    bool requestPermission = false,
   }) async {}
 
   @override

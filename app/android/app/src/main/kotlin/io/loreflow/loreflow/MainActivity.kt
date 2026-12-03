@@ -140,16 +140,18 @@ class MainActivity : FlutterActivity() {
                 val path = File(noBackupFilesDir, "loreflow.sqlite")
                 result.success(path.absolutePath)
             }
+            "requestWakePermission" -> {
+                if (resumed && wake.isSupported() &&
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                ) requestMicrophone()
+                result.success(null)
+            }
             "configureWake" -> {
                 val id = call.argument<String>("sessionId")
                 if (id != null && host?.matches(id) == true) {
                     val enabled = call.argument<Boolean>("enabled") == true
                     val visible = call.argument<Boolean>("visible") == true
                     wake.configure(id, enabled, visible)
-                    if (enabled && visible && resumed && wake.isSupported() &&
-                        call.argument<Boolean>("requestPermission") == true &&
-                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-                    ) requestMicrophone()
                 }
                 result.success(null)
             }

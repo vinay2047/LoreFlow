@@ -357,6 +357,7 @@ final class LocalData implements ProgressStorage {
 
   void setRewindEnabled(bool value) => _writePreference('rewind', value);
 
+  // Keep the existing preference key when the wake word changes.
   bool get wakeEnabled => _readPreference('hey_genie') ?? false;
 
   void setWakeEnabled(bool value) => _writePreference('hey_genie', value);

@@ -49,16 +49,18 @@ final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
       );
 
   @override
+  Future<void> requestWakePermission() =>
+      _device.invokeMethod<void>('requestWakePermission');
+
+  @override
   Future<void> configureWake(
     String sessionId, {
     required bool enabled,
     required bool visible,
-    bool requestPermission = false,
   }) => _device.invokeMethod<void>('configureWake', {
     'sessionId': sessionId,
     'enabled': enabled,
     'visible': visible,
-    'requestPermission': requestPermission,
   });
 
   Future<String> databasePath() async =>

@@ -291,13 +291,13 @@ internal class WakePhrase(
         const val JOINER = "joiner-$MODEL_SUFFIX"
         const val TOKENS = "tokens.txt"
         const val KEYWORDS = "keywords.txt"
-        const val WAKE_KEYWORD = "HEY GENIE"
+        const val WAKE_KEYWORD = "HEY BRAMBLE"
         val modelChecksums = mapOf(
             ENCODER to "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678",
             DECODER to "e40ff43297abe815e8898494c17e71bba2152d9d40fa3eb803f75d0f7533329a",
             JOINER to "eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c",
             TOKENS to "fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53",
-            KEYWORDS to "5919cfaad32c38ce2b8439a31625c794d189dd20b9dbb8d255f2eac981e73198",
+            KEYWORDS to "01c7ac473aef5548f3d15a36afb011fbab69cd5c887381491519e6eafc210c2f",
         )
     }
 }

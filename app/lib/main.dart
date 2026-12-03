@@ -136,6 +136,8 @@ class _LibraryViewState extends State<LibraryView> {
   }
 
   Future<void> _settings() async {
+    final narration = widget.narration;
+    final wake = narration is WakePhrase ? narration as WakePhrase : null;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -172,6 +174,19 @@ class _LibraryViewState extends State<LibraryView> {
                       widget.onNightModeChanged?.call(value);
                     }),
                   ),
+                  if (wake != null)
+                    SwitchListTile(
+                      title: const Text('Active Listening'),
+                      subtitle: const Text(
+                        'Say “Hey Bramble” during narration.',
+                      ),
+                      secondary: const Icon(Icons.mic_none_rounded),
+                      value: widget.data.wakeEnabled,
+                      onChanged: (value) => update(() {
+                        widget.data.setWakeEnabled(value);
+                        if (value) unawaited(_requestWakePermission(wake));
+                      }),
+                    ),
                   SwitchListTile(
                     title: const Text('Rewind after spoken help'),
                     subtitle: const Text(
@@ -188,6 +203,18 @@ class _LibraryViewState extends State<LibraryView> {
         },
       ),
     );
+  }
+
+  Future<void> _requestWakePermission(WakePhrase wake) async {
+    try {
+      await wake.requestWakePermission();
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Microphone access is unavailable.')),
+        );
+      }
+    }
   }
 
   @override
@@ -617,7 +644,7 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       _scrub == null &&
       _playbackActions == 0;
 
-  Future<void> _configureWake({bool requestPermission = false}) async {
+  Future<void> _configureWake() async {
     final wake = _wake;
     if (wake == null || !_ready) return;
     if (!_wakeEnabled || !_playerVisible) _wakeRun = null;
@@ -626,7 +653,6 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         _playback.id,
         enabled: _wakeEnabled,
         visible: _playerVisible,
-        requestPermission: requestPermission,
       );
     } on Exception {
       if (mounted) setState(() => _wakeStatus = WakeStatus.unavailable);
@@ -653,20 +679,6 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       _wakeStatus = event.status;
       _wakeRun = event.status == WakeStatus.listening ? event.run : null;
     });
-  }
-
-  void _toggleWake(bool enabled) {
-    try {
-      widget.data.setWakeEnabled(enabled);
-    } on Exception {
-      _message('The Hey Genie setting could not be saved.');
-      return;
-    }
-    setState(() {
-      _wakeEnabled = enabled;
-      _wakeStatus = WakeStatus.idle;
-    });
-    unawaited(_configureWake(requestPermission: enabled));
   }
 
   @override
@@ -959,26 +971,52 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                               ),
                             ],
                           ),
-                          if (_wake != null)
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('Hey Genie'),
-                              subtitle: _wakeEnabled
-                                  ? Semantics(
+                          if (_wake != null && _wakeEnabled)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    _wakeStatus == WakeStatus.unavailable
+                                        ? Icons.mic_off_rounded
+                                        : Icons.graphic_eq_rounded,
+                                    size: 18,
+                                    color: _wakeStatus == WakeStatus.unavailable
+                                        ? colors.error
+                                        : colors.primary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Semantics(
                                       liveRegion: true,
-                                      child: Text(switch (_wakeStatus) {
-                                        WakeStatus.listening =>
-                                          'Listening for “Hey Genie”',
-                                        WakeStatus.starting =>
-                                          'Starting voice activation…',
-                                        WakeStatus.unavailable =>
-                                          'Voice activation unavailable',
-                                        _ => 'Listens during narration',
-                                      }),
-                                    )
-                                  : null,
-                              value: _wakeEnabled,
-                              onChanged: _toggleWake,
+                                      child: Text(
+                                        switch (_wakeStatus) {
+                                          WakeStatus.listening =>
+                                            'Listening for “Hey Bramble”',
+                                          WakeStatus.starting =>
+                                            'Starting voice activation…',
+                                          WakeStatus.unavailable =>
+                                            'Voice activation unavailable',
+                                          WakeStatus.detected =>
+                                            'Hey Bramble heard',
+                                          WakeStatus.idle =>
+                                            'Active listening on',
+                                        },
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color:
+                                                  _wakeStatus ==
+                                                      WakeStatus.unavailable
+                                                  ? colors.error
+                                                  : colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           if (turn != null) ...[
                             const SizedBox(height: 20),

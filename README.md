@@ -35,13 +35,13 @@ The two complete recordings are *The Adventure of the Blue Carbuncle* (J. A. Car
 
 ## Run the laptop demo
 
-Start Ollama on loopback and download the local model before testing. The prepared demo computer used `qwen3:8b` at digest `500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41`. Check the installed digest using `GET http://127.0.0.1:11434/api/tags`.
+Start Ollama on loopback and download the local model before testing. Use `qwen3.5:9b-q4_K_M` at digest `56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`. Check the installed digest using `GET http://127.0.0.1:11434/api/tags`.
 
 ```sh
 export LOREFLOW_PACKAGE_ROOT=content/generated
 export LOREFLOW_ENCODER_REVISION=5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
-export LOREFLOW_OLLAMA_MODEL=qwen3:8b
-export LOREFLOW_OLLAMA_DIGEST=500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41
+export LOREFLOW_OLLAMA_MODEL=qwen3.5:9b-q4_K_M
+export LOREFLOW_OLLAMA_DIGEST=56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90
 .venv/bin/python -m service
 ```
 
@@ -80,9 +80,9 @@ flutter run -d <emulator-id>
 
 The emulator connects to the laptop's answer service at `http://10.0.2.2:8000` and its Kokoro worker at `http://10.0.2.2:8002`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. Kokoro reads checked responses from typed or spoken questions. If Kokoro is unavailable or takes more than two seconds to return audio, the app tries the installed offline Android voice. For optional microphone input, enable host microphone input in the emulator's Extended Controls and check that the device has on-device English recognition. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
 
-### Enable “Hey Genie” in the Android demo
+### Enable “Hey Bramble” in the Android demo
 
-Android uses Sherpa-ONNX 2.0.3 and the English GigaSpeech Zipformer 3.3M int8 model to detect “Hey Genie” on-device. Android's on-device speech recognizer captures the question after wake detection. Setup uses a pretrained model and needs no account or API key. [Sherpa-ONNX release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3) · [English model and keyword setup](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html#sherpa-onnx-kws-zipformer-gigaspeech-3-3m-2024-01-01-english)
+Android uses Sherpa-ONNX 2.0.3 and the English GigaSpeech Zipformer 3.3M int8 model to detect “Hey Bramble” on-device. Android's on-device speech recognizer captures the question after wake detection. Setup uses a pretrained model and needs no account or API key. [Sherpa-ONNX release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3) · [English model and keyword setup](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html#sherpa-onnx-kws-zipformer-gigaspeech-3-3m-2024-01-01-english)
 
 From the repository root, stage the four model files for the debug APK. The generated `keywords.txt` is checked in alongside the model's upstream README.
 
@@ -102,16 +102,16 @@ From the repository root, stage the four model files for the debug APK. The gene
 )
 ```
 
-To regenerate the keyword list, install `sherpa-onnx==2.0.3`, `click`, `sentencepiece`, and `pypinyin` in a Python environment. Run the following with `model_dir` set to the extracted model directory. Sherpa-ONNX distinguishes the three similar phrases in the list, and LoreFlow only opens Ask on “Hey Genie.”
+To regenerate the keyword list, install `sherpa-onnx==2.0.3`, `click`, `sentencepiece`, and `pypinyin` in a Python environment. Run the following with `model_dir` set to the extracted model directory. The list also includes “Hey Brambles” as a competing keyword. LoreFlow opens Ask when Sherpa-ONNX reports “Hey Bramble.”
 
 ```sh
-printf '%s\n' 'HEY GENIE' 'HEY JENNY' 'HEY GEMINI' 'HEY JAMIE' > keywords_raw.txt
+printf '%s\n' 'HEY BRAMBLE' 'HEY BRAMBLES' > keywords_raw.txt
 sherpa-onnx-cli text2token --tokens "$model_dir/tokens.txt" --tokens-type bpe \
   --bpe-model "$model_dir/bpe.model" keywords_raw.txt \
   app/android/app/src/debug/assets/wake-model/keywords.txt
 ```
 
-Rebuild and run on Android 12 or newer with on-device English speech recognition. Enable **Hey Genie** in the player, allow microphone access, and start narration. Say “Hey Genie,” wait for **Listening…**, then ask your question. If the build lacks the model or the device cannot run wake detection, the player displays **Voice activation unavailable**. Tap **Ask** to speak or type. [Hands-free acceptance cases](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases)
+Rebuild and run on Android 12 or newer with on-device English speech recognition. Open **Listening settings** from the library, enable **Active Listening**, allow microphone access, and start narration. When the player shows **Listening for “Hey Bramble”**, say “Hey Bramble,” wait for **Listening…**, then ask your question. If microphone access was denied, you can grant it in Android’s app permissions. If the build lacks the model or the device cannot run wake detection, the player displays **Voice activation unavailable**. Tap **Ask** to speak or type. [Hands-free acceptance cases](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases)
 
 For the full demo on a USB-connected phone, run the laptop services above, then forward the two loopback ports and launch the debug app with USB mode enabled. Wake detection and question capture also work with the ports disconnected.
 

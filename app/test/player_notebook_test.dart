@@ -83,6 +83,31 @@ class Player implements Narration {
       _report(sessionId, PlaybackCause.closed);
 }
 
+class WakePlayer extends Player implements WakePhrase {
+  var wakePermissionRequests = 0;
+  final wakeConfigures = <({bool enabled, bool visible})>[];
+
+  @override
+  Future<void> requestWakePermission() async {
+    wakePermissionRequests++;
+  }
+
+  @override
+  Stream<WakeEvent> get wakeEvents => const Stream.empty();
+
+  @override
+  Future<void> configureWake(
+    String sessionId, {
+    required bool enabled,
+    required bool visible,
+  }) async {
+    wakeConfigures.add((enabled: enabled, visible: visible));
+  }
+
+  @override
+  Future<PlaybackReport?> pauseForWake(String sessionId, int run) async => null;
+}
+
 class Speech implements PhoneSpeech {
   String? transcript;
   final spoken = <String>[];
@@ -180,6 +205,73 @@ void main() {
 
     expect(player.openedAt, 15000);
     expect(player.playCount, 1);
+  });
+
+  testWidgets('Active Listening is a library setting', (tester) async {
+    final store = LocalData(sqlite3.openInMemory());
+    addTearDown(store.close);
+    final player = WakePlayer();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryView(
+          books: const [book],
+          data: store,
+          progress: ProgressRepository(store),
+          narration: player,
+          speech: Speech(),
+          transport: Transport(),
+        ),
+      ),
+    );
+
+    expect(find.text('Active Listening'), findsNothing);
+    await tapWidget(tester, find.byTooltip('Listening settings'));
+    expect(find.text('Active Listening'), findsOneWidget);
+    expect(find.text('Say “Hey Bramble” during narration.'), findsOneWidget);
+
+    await tapWidget(tester, find.text('Active Listening'));
+    expect(store.wakeEnabled, isTrue);
+    expect(player.wakePermissionRequests, 1);
+    expect(player.wakeConfigures, isEmpty);
+
+    await tapWidget(tester, find.text('Active Listening'));
+    expect(store.wakeEnabled, isFalse);
+    expect(player.wakePermissionRequests, 1);
+  });
+
+  testWidgets('Player shows Active Listening status without a toggle', (
+    tester,
+  ) async {
+    final store = LocalData(sqlite3.openInMemory());
+    addTearDown(store.close);
+    store.setWakeEnabled(true);
+    final player = WakePlayer();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryView(
+          books: const [book],
+          data: store,
+          progress: ProgressRepository(store),
+          narration: player,
+          speech: Speech(),
+          transport: Transport(),
+        ),
+      ),
+    );
+
+    await tapWidget(
+      tester,
+      find.descendant(
+        of: find.byType(InkWell),
+        matching: find.text(book.title),
+      ),
+    );
+
+    expect(find.text('Active listening on'), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(player.wakeConfigures, isNotEmpty);
+    expect(player.wakeConfigures.last, (enabled: true, visible: true));
+    expect(player.wakePermissionRequests, 0);
   });
 
   testWidgets(
