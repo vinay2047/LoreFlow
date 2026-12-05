@@ -51,7 +51,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.k2fsa:sherpa-onnx:2.0.3@aar")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-session:1.10.1")
 }
