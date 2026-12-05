@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import 'android_device.dart';
+import 'character_graph.dart';
 import 'help_client.dart';
 import 'help_session.dart';
 import 'library.dart';
@@ -178,7 +179,7 @@ class _LibraryViewState extends State<LibraryView> {
                     SwitchListTile(
                       title: const Text('Active Listening'),
                       subtitle: const Text(
-                        'Say “Hey Bramble” during narration.',
+                        'Say “Hey Jarvis” during narration.',
                       ),
                       secondary: const Icon(Icons.mic_none_rounded),
                       value: widget.data.wakeEnabled,
@@ -195,6 +196,27 @@ class _LibraryViewState extends State<LibraryView> {
                     value: widget.data.rewindEnabled,
                     onChanged: (value) =>
                         update(() => widget.data.setRewindEnabled(value)),
+                  ),
+                  ListTile(
+                    title: const Text('Help response language'),
+                    subtitle: const Text(
+                      'Default language for answers and definitions.',
+                    ),
+                    trailing: DropdownButton<String>(
+                      value: widget.data.preferredLanguage,
+                      onChanged: (value) {
+                        if (value != null) {
+                          update(() => widget.data.setPreferredLanguage(value));
+                        }
+                      },
+                      items: [
+                        for (final lang in LocalData.supportedResponseLanguages)
+                          DropdownMenuItem(
+                            value: lang.code,
+                            child: Text(lang.label),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -537,6 +559,10 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       speech: widget.speech,
       transport: widget.transport,
       rewind: () => widget.data.rewindEnabled,
+      responseLanguage: () {
+        final code = widget.data.preferredLanguage;
+        return code == 'en' ? null : code;
+      },
       saveAnswer: _saveHelp,
     );
     WidgetsBinding.instance.addObserver(this);
@@ -598,12 +624,20 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       await _playback.open();
       if (!mounted || _closing) return;
       setState(() => _ready = true);
+      unawaited(_loadGraph());
       if (_wakeEnabled) unawaited(_configureWake());
       if (widget.autoPlay) await _action(_help.play);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
   }
+
+  Future<void> _loadGraph() async {
+    final graph = await loadCharacterGraph(rootBundle.loadString, widget.book);
+    if (mounted && !_closing) setState(() => _graph = graph);
+  }
+
+  CharacterGraph _graph = CharacterGraph.empty;
 
   Future<void> _exit() async {
     if (_closing) return;
@@ -786,6 +820,34 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       await _action(() => _help.seek(position));
     } else {
       unawaited(_configureWake());
+    }
+  }
+
+  Future<void> _openCharacterGraph() async {
+    _covered = true;
+    unawaited(_configureWake());
+    final request = await Navigator.of(context).push<GraphAskRequest>(
+      MaterialPageRoute(
+        builder: (context) => CharacterGraphView(
+          bookTitle: widget.book.title,
+          graph: _graph,
+          positionMs: _playback.positionMs,
+        ),
+      ),
+    );
+    if (!mounted || _closing) return;
+    _covered = false;
+    unawaited(_configureWake());
+    if (request == null) return;
+    await _action(
+      () => _help.ask(
+        typed: true,
+        question: request.question,
+        graphEntities: request.entities,
+      ),
+    );
+    if (request.submitNow && mounted && !_closing) {
+      await _action(() => _help.submitText(request.question));
     }
   }
 
@@ -974,6 +1036,11 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                 icon: const Icon(Icons.bookmark_border_rounded),
                                 label: const Text('Notebook'),
                               ),
+                              OutlinedButton.icon(
+                                onPressed: _openCharacterGraph,
+                                icon: const Icon(Icons.hub_outlined),
+                                label: const Text('Characters'),
+                              ),
                             ],
                           ),
                           if (_wake != null && _wakeEnabled)
@@ -998,13 +1065,13 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                       child: Text(
                                         switch (_wakeStatus) {
                                           WakeStatus.listening =>
-                                            'Listening for “Hey Bramble”',
+                                            'Listening for “Hey Jarvis”',
                                           WakeStatus.starting =>
                                             'Starting voice activation…',
                                           WakeStatus.unavailable =>
                                             'Voice activation unavailable',
                                           WakeStatus.detected =>
-                                            'Hey Bramble heard',
+                                            'Hey Jarvis heard',
                                           WakeStatus.idle =>
                                             'Active listening on',
                                         },
