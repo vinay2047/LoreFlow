@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -60,10 +61,23 @@ class VoiceAction:
 
 
 class Gemini:
-    revision = MODEL
-
-    def __init__(self, client: httpx.AsyncClient):
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        model: str = MODEL,
+        fallback_model: str | None = None,
+        fallback_models: Sequence[str] = (),
+    ):
         self.client = client
+        self.model = model
+        self.revision = model
+        candidates = [fallback_model] if fallback_model else []
+        candidates.extend(fallback_models)
+        seen = {model}
+        self.fallback_models = tuple(
+            candidate for candidate in candidates if candidate and candidate not in seen and not seen.add(candidate)
+        )
 
     async def check(self, timeout: float) -> None:
         """The generation call checks remote availability without a separate round trip."""
@@ -94,31 +108,52 @@ class Gemini:
         return VoiceAction(mode, save, question)
 
     async def chat(self, prompt, data, schema, tokens, timeout: float) -> str:
-        payload = {
-            "systemInstruction": {"parts": [{"text": prompt}]},
-            "contents": [{"role": "user", "parts": [
-                {"text": json.dumps(data, ensure_ascii=False, separators=(",", ":"))},
-            ]}],
-            "generationConfig": {
-                "temperature": 0,
-                "maxOutputTokens": tokens,
-                "responseMimeType": "application/json",
-                "responseJsonSchema": schema,
-                "thinkingConfig": {"thinkingLevel": "MINIMAL"},
-            },
+        base_config = {
+            "temperature": 0,
+            "maxOutputTokens": tokens,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": schema,
         }
+        models = [self.model, *self.fallback_models]
+        response = None
         try:
             async with asyncio.timeout(timeout):
-                for attempt in range(2):
-                    response = await self.client.post(
-                        f"/v1beta/models/{MODEL}:generateContent", json=payload, timeout=timeout,
-                    )
-                    if response.status_code == 503 and attempt == 0:
-                        LOG.info("Gemini API returned HTTP 503, retrying once")
-                        await asyncio.sleep(RETRY_DELAY_SECONDS)
+                for model_index, target_model in enumerate(models):
+                    generation_config = dict(base_config)
+                    if target_model.startswith("gemini-3"):
+                        generation_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+                    payload = {
+                        "systemInstruction": {"parts": [{"text": prompt}]},
+                        "contents": [{"role": "user", "parts": [
+                            {"text": json.dumps(data, ensure_ascii=False, separators=(",", ":"))},
+                        ]}],
+                        "generationConfig": generation_config,
+                    }
+                    attempts = 2 if model_index == 0 else 1
+                    for attempt in range(attempts):
+                        response = await self.client.post(
+                            f"/v1beta/models/{target_model}:generateContent", json=payload, timeout=timeout,
+                        )
+                        if response.status_code == 503:
+                            if attempt == 0 and attempts > 1:
+                                LOG.info("Gemini API returned HTTP 503, retrying once")
+                                await asyncio.sleep(RETRY_DELAY_SECONDS)
+                                continue
+                            if model_index + 1 < len(models):
+                                LOG.warning(
+                                    "Gemini model %s returned HTTP 503; falling back to %s",
+                                    target_model,
+                                    models[model_index + 1],
+                                )
+                                break
+                        response.raise_for_status()
+                        break
+                    else:
                         continue
-                    response.raise_for_status()
-                    break
+                    if response.status_code != 503:
+                        break
+                assert response is not None
+                response.raise_for_status()
         except httpx.TimeoutException:
             raise TimeoutError from None
         except httpx.HTTPStatusError as error:
