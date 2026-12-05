@@ -11,6 +11,7 @@ import numpy as np
 from service.help_contract import QUESTION, RECENT, HelpRequest, Passage, eligible_passages
 
 SOURCE_BUDGET = 6000
+BROAD_SOURCE_BUDGET = 12000
 RANK_LIMIT = 20
 QUESTION_HIT_LIMIT = 5
 SCENE_WINDOW_MS = 90_000
@@ -37,6 +38,21 @@ AGREEMENT_CONDITION = re.compile(
     re.IGNORECASE,
 )
 WORDS = re.compile(r"[^\W_]+", re.UNICODE)
+BROAD_QUESTION = re.compile(
+    r"\b(?:list|name|enumerate|summarize|overview|who are|what are)\b[^?.!]*\b"
+    r"(?:all|every|each|main|major|key|important|characters?|people|persons?|suspects?|"
+    r"witnesses?|places?|locations?|events?|clues?|themes?|so far)\b|"
+    r"\b(?:all|every)\s+(?:the\s+)?(?:characters?|people|persons?|suspects?|witnesses?|"
+    r"places?|locations?|events?|clues?|items?|objects?|themes?)\b|"
+    r"\b(?:characters?|cast|suspects?|locations?|events?|themes?)\s+(?:in|of|from)\s+"
+    r"(?:the\s+)?(?:story|book|tale|case|chapter)\b",
+    re.IGNORECASE,
+)
+
+
+def is_broad_question(question: str | None) -> bool:
+    """Return True when the question asks for a story-wide list or overview."""
+    return bool(question and BROAD_QUESTION.search(question))
 
 
 def tokens(text: str) -> list[str]:
@@ -129,8 +145,11 @@ class Evidence:
 def _pack_question(
     query: str, candidates: Sequence[Passage], ranked: Sequence[Passage],
     budget: int, scene: tuple[str, int] | None,
+    graph_passages: Sequence[Passage] = (),
 ) -> tuple[Passage, ...]:
     evidence = Evidence(budget)
+    for passage in graph_passages:
+        evidence.add(passage)
     if scene or DEICTIC.search(query.casefold()):
         for passage in reversed(candidates[-2:]):
             evidence.add(passage)
@@ -159,6 +178,36 @@ def _pack_question(
             if passage.chapter_id != chapter or cutoff - passage.end_ms > SCENE_WINDOW_MS:
                 break
             evidence.add(passage)
+    return evidence.in_story_order()
+
+
+def _pack_broad_question(
+    candidates: Sequence[Passage], ranked: Sequence[Passage], budget: int,
+) -> tuple[Passage, ...]:
+    """Pack top ranked hits plus evenly spaced story-wide windows within budget."""
+    evidence = Evidence(budget)
+    for passage in ranked[:QUESTION_HIT_LIMIT]:
+        evidence.add(passage)
+    for passage in reversed(candidates[-2:]):
+        evidence.add(passage)
+
+    # Sample evenly across the eligible prefix, taking each anchor and its next line.
+    if len(candidates) <= 24:
+        for passage in candidates:
+            evidence.add(passage)
+        return evidence.in_story_order()
+
+    window_count = 14
+    step = len(candidates) / window_count
+    for index in range(window_count):
+        pos = min(len(candidates) - 1, int((index + 0.5) * step))
+        anchor = candidates[pos]
+        evidence.add(anchor)
+        if pos + 1 < len(candidates) and candidates[pos + 1].chapter_id == anchor.chapter_id:
+            evidence.add(candidates[pos + 1])
+
+    for passage in ranked[QUESTION_HIT_LIMIT:]:
+        evidence.add(passage)
     return evidence.in_story_order()
 
 
@@ -199,6 +248,7 @@ def _sample_middle(evidence: Evidence, middle: list[Passage]) -> None:
 def select_evidence(
     request: HelpRequest, index: SearchIndex, embed_query, *,
     budget: int = SOURCE_BUDGET, keyword_only: bool = False,
+    graph=None,
 ) -> tuple[Passage, ...]:
     candidates = sorted(eligible_passages(request), key=story_key)
     if request.mode != QUESTION:
@@ -227,4 +277,15 @@ def select_evidence(
         first_slots = ranked[:QUESTION_HIT_LIMIT - 1]
         remaining = ranked[QUESTION_HIT_LIMIT - 1:]
         ranked = (*first_slots, semantic[0], *(p for p in remaining if p != semantic[0]))
-    return _pack_question(query, candidates, ranked, budget, scene)
+    graph_passages = (
+        graph.select_passages(
+            request.question, request.cutoff_ms, request.package,
+            graph_entities=request.graph_entities,
+        )
+        if graph is not None
+        else ()
+    )
+    if is_broad_question(request.question):
+        broad_budget = BROAD_SOURCE_BUDGET if budget == SOURCE_BUDGET else budget
+        return _pack_broad_question(candidates, ranked, broad_budget)
+    return _pack_question(query, candidates, ranked, budget, scene, graph_passages=graph_passages)
