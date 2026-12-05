@@ -17,7 +17,7 @@ help:
 	@printf '%s\n' \
 		'make setup    One-time Python/content/Kokoro/wake-model/APK setup' \
 		'make build    Rebuild content packages and the Android debug APK' \
-		'make demo     Start Gemini-backed FastAPI, Kokoro, emulator, and Flutter' \
+		'make demo     Start services and run Flutter on a connected Android device' \
 		'make stop     Stop demo services and close the emulator' \
 		'make backend  Run only the Gemini-backed FastAPI service' \
 		'make kokoro   Run only the Kokoro speech worker in the foreground' \
@@ -33,7 +33,7 @@ build:
 	./scripts/build.sh
 
 demo:
-	LOREFLOW_MODEL_PROVIDER=$(MODEL_PROVIDER) ./scripts/demo.sh
+	LOREFLOW_MODEL_PROVIDER=$(MODEL_PROVIDER) ./scripts/demo.sh --device
 
 stop:
 	./scripts/stop-demo.sh

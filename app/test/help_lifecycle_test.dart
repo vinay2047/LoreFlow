@@ -184,7 +184,20 @@ class PendingHelp {
   final result = Completer<Map<String, dynamic>>();
   var cancelled = false;
 
-  void answer({String? wrong, bool ambiguous = false, bool future = false}) {
+  void command(String mode, {int? seconds}) => result.complete({
+    ...input.toJson(),
+    'outcome': 'command',
+    'resolved_mode': mode,
+    if (seconds != null) 'seek_seconds': seconds,
+  });
+
+  void answer({
+    String? wrong,
+    bool ambiguous = false,
+    bool future = false,
+    String? resolvedMode,
+    bool legacyBackend = false,
+  }) {
     final body = input.toJson()
       ..remove('question')
       ..remove('clarification')
@@ -192,6 +205,8 @@ class PendingHelp {
     if (wrong != null) body[wrong] = wrong == 'cutoff_ms' ? 123 : 'wrong';
     result.complete({
       ...body,
+      if (input.voice && !legacyBackend)
+        'resolved_mode': resolvedMode ?? 'question',
       'text': 'The checked answer.',
       'outcome': ambiguous ? 'clarify' : 'answer',
       'sources': ambiguous
@@ -243,6 +258,7 @@ void main() {
   late FakeTransport service;
   late HelpSession help;
   late bool rewind;
+  late List<HelpTurn> saved;
   late int id;
 
   setUp(() async {
@@ -257,12 +273,17 @@ void main() {
     speech = FakeSpeech(audio.commands);
     service = FakeTransport();
     rewind = false;
+    saved = [];
     id = 0;
     help = HelpSession(
       playback: playback,
       speech: speech,
       transport: service,
       rewind: () => rewind,
+      saveAnswer: (turn) {
+        saved.add(turn);
+        turn.saved = true;
+      },
       identity: () => 'r${++id}',
     );
     await playback.open();
@@ -279,6 +300,66 @@ void main() {
     audio.confirmed(position, [(startMs: 0, endMs: position)]);
     await flush();
   }
+
+  Future<void> voiceCommand(
+    String transcript,
+    String mode, {
+    int? seconds,
+  }) async {
+    audio.wakeRun = 21;
+    final voice = help.ask(wakeRun: 21);
+    await flush();
+    speech.captures.last.complete(transcript);
+    await flush();
+    service.calls.last.command(mode, seconds: seconds);
+    await voice;
+  }
+
+  test('voice seek uses the paused anchor and preserves normal playback boundaries', () async {
+    await at(13000);
+    await voiceCommand('Rewind ten seconds', 'seek_relative', seconds: -10);
+    expect(playback.positionMs, 3000);
+    expect(playback.isPlaying, isTrue);
+      expect(audio.commands.last, 'play');
+    expect(help.turn, isNull);
+
+    await voiceCommand(
+      'Skip ahead eleven seconds',
+      'seek_relative',
+      seconds: 11,
+    );
+    expect(playback.positionMs, 14000);
+    expect(playback.isPlaying, isTrue);
+    expect(speech.utterances, isEmpty);
+
+    await voiceCommand('Go forward a minute', 'seek_relative', seconds: 60);
+    expect(playback.positionMs, sample.durationMs);
+    expect(playback.isPlaying, isFalse);
+  });
+
+  test('voice save restores and saves the previous answer once', () async {
+    await at(7000);
+    audio.wakeRun = 19;
+    final ask = help.ask(wakeRun: 19);
+    await flush();
+    speech.captures.last.complete('Who spoke?');
+    await flush();
+    service.calls.last.answer();
+    await flush();
+    speech.utterances.single.completion.complete(true);
+    await ask;
+    final answer = help.turn!;
+
+    await voiceCommand('Keep that answer', 'save_current');
+    expect(help.turn, same(answer));
+    expect(saved, [answer]);
+    expect(saved.single.question, 'Who spoke?');
+    expect(playback.positionMs, 7000);
+    expect(playback.isPlaying, isTrue);
+
+    await voiceCommand('Bookmark it', 'save_current');
+    expect(saved, [answer]);
+  });
 
   test(
     'wake and tap open one turn and wait for recognizer readiness',
@@ -379,6 +460,60 @@ void main() {
     await ask;
     expect(audio.commands.last, 'autoPlay');
   });
+
+  test(
+    'Hey Bramble speaks a recap at the paused playhead and resumes narration',
+    () async {
+      await at(7000);
+      audio.wakeRun = 7;
+      final voice = help.ask(wakeRun: 7);
+      await flush();
+      speech.captures.single.complete('Give me the story so far.');
+      await flush();
+      final call = service.calls.single;
+      expect(call.input.toJson()['voice'], isTrue);
+      expect(call.input.identity.cutoffMs, 7000);
+      call.answer(resolvedMode: 'recap_story');
+      await flush();
+      expect(help.turn!.mode, HelpMode.story);
+      expect(speech.utterances.single.text, help.turn!.result!.text);
+      speech.utterances.single.completion.complete(true);
+      await voice;
+      expect(audio.commands.last, 'autoPlay');
+    },
+  );
+
+  test(
+    'a stale backend explains why voice help failed and can be retried',
+    () async {
+      await at(7000);
+      audio.wakeRun = 7;
+      final voice = help.ask(wakeRun: 7);
+      await flush();
+      speech.captures.single.complete('Give me the story so far.');
+      await flush();
+      service.calls.single.answer(legacyBackend: true);
+      await voice;
+      expect(help.turn!.phase, HelpPhase.failed);
+      expect(
+        help.turn!.notice,
+        'Restart the story help service on the demo computer, then retry.',
+      );
+      expect(speech.utterances, isEmpty);
+
+      final retry = help.retry();
+      await flush();
+      final call = service.calls.last;
+      expect(call.input.voice, isTrue);
+      expect(call.input.identity.cutoffMs, 7000);
+      call.answer(resolvedMode: 'recap_story');
+      await flush();
+      speech.utterances.single.completion.complete(true);
+      await retry;
+      expect(help.turn!.mode, HelpMode.story);
+      expect(audio.commands.last, 'autoPlay');
+    },
+  );
 
   test('recap uses the seek position before Play and excludes later sources after rewind', () async {
     await help.seek(8000);

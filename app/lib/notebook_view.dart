@@ -188,7 +188,7 @@ class _NotebookViewState extends State<NotebookView> {
       }
     }
 
-    return PopScope<void>(
+    return PopScope<int>(
       canPop: canPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) back();
@@ -222,6 +222,12 @@ class _NotebookViewState extends State<NotebookView> {
                       entry: entry,
                       edit: () => _edit(entry),
                       delete: () => _delete(entry),
+                      jumpToSource:
+                          !_older &&
+                              entry.kind == NoteKind.question &&
+                              entry.answer != null
+                          ? (position) => Navigator.of(context).pop(position)
+                          : null,
                     )
                   else ...[
                     Row(
@@ -306,15 +312,18 @@ class _NoteDetail extends StatelessWidget {
     required this.entry,
     required this.edit,
     required this.delete,
+    required this.jumpToSource,
   });
 
   final NotebookEntry entry;
   final VoidCallback edit;
   final VoidCallback delete;
+  final ValueChanged<int>? jumpToSource;
 
   @override
   Widget build(BuildContext context) {
     final heading = Theme.of(context).textTheme.titleMedium;
+    final jump = jumpToSource;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -333,8 +342,30 @@ class _NoteDetail extends StatelessWidget {
         if (entry.sources.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text('Sources', style: heading),
-          for (final source in entry.sources)
-            Text('${source.chapterLabel} · ${timeLabel(source.startMs)}'),
+          Column(
+            spacing: jump == null ? 0 : 8,
+            children: [
+              for (final source in entry.sources)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${source.chapterLabel} · ${timeLabel(source.startMs)}',
+                      ),
+                    ),
+                    if (jump != null)
+                      TextButton(
+                        onPressed: () => jump(source.startMs),
+                        child: Text(
+                          'Jump',
+                          semanticsLabel:
+                              'Jump to ${source.chapterLabel} at ${timeLabel(source.startMs)}',
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
         ],
         if (entry.annotation case final annotation?
             when annotation.isNotEmpty) ...[

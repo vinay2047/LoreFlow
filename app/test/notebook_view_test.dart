@@ -68,16 +68,18 @@ NotebookEntry buildNote(
   BookKey key,
   int position, {
   int? sourceEnd,
+  NoteKind kind = NoteKind.theory,
 }) => NotebookEntry(
   id: id,
   book: key,
-  kind: NoteKind.theory,
+  kind: kind,
   chapterLabel: 'Saved label',
   anchorMs: position,
   cutoffMs: position,
   createdAt: position,
   editedAt: position,
   userText: id,
+  answer: kind == NoteKind.question ? 'Saved answer text' : null,
   sources: [
     if (sourceEnd != null)
       (
@@ -108,7 +110,13 @@ void main() {
       buildNote('Future evidence', book.key, 9900, sourceEnd: 10500),
     );
     storage.saveNote(
-      buildNote('Same book old edition', (bookId: 'a', version: 'v1'), 100),
+      buildNote(
+        'Same book old edition',
+        (bookId: 'a', version: 'v1'),
+        100,
+        sourceEnd: 200,
+        kind: NoteKind.question,
+      ),
     );
     storage.saveNote(
       buildNote('Other book old edition', (bookId: 'b', version: 'v1'), 100),
@@ -156,6 +164,10 @@ void main() {
     expect(find.text('Same book old edition'), findsOneWidget);
     expect(find.text('Other book old edition'), findsNothing);
     expect(find.text('Future evidence'), findsNothing);
+    await tester.tap(find.text('Same book old edition'));
+    await tester.pumpAndSettle();
+    expect(find.text('Source label · 0:00'), findsOneWidget);
+    expect(find.text('Jump'), findsNothing);
   });
 
   testWidgets('rewinding hides a now-future note being edited', (tester) async {

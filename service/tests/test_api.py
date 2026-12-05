@@ -7,12 +7,13 @@ from unittest.mock import patch
 import httpx
 import numpy as np
 
-from service.answers import NEUTRAL_TEXT, VERIFICATION_SCHEMA
+from service.answers import CheckedItem, NEUTRAL_TEXT, VERIFICATION_SCHEMA
 from service.api import HelpService, create_app
 from service.content import LoadedBook
 from service.gemini import BASE_URL as GEMINI_BASE_URL, MODEL as GEMINI_MODEL, Gemini
 from service.help_contract import ContentPackage, Passage
 from service.ollama import ModelUnavailable, Ollama
+from service.recap import ReviewedEvent
 from service.retrieval import SearchIndex
 
 FIRST = Passage("p1", "chapter", 0, 2000, "Mara shelved the red map.")
@@ -235,6 +236,114 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
         for payload in payloads:
             data = json.loads(payload["contents"][0]["parts"][0]["text"])
             self.assertEqual(data["excerpts"], [{"passage_id": "p1", "text": FIRST.text}])
+
+    async def test_gemini_voice_recaps_reuse_reviewed_events_at_the_original_cutoff(self):
+        recent = Passage("recent", "chapter", 62_000, 63_000, "Mara unrolled the red map.")
+        future = Passage("future", "chapter", 64_000, 65_000, "Mara lost the red map.")
+        passages = (FIRST, recent, future)
+        book = LoadedBook(ContentPackage("sample-hash", 70_000, passages),
+                          SearchIndex.from_passages(passages, np.ones((3, 1))), title="The Red Map")
+        events = tuple(ReviewedEvent(CheckedItem(p.text, (), (p,)), p.end_ms, None) for p in passages)
+        modes = iter(("recap_recent", "recap_story", "unsupported"))
+        model_inputs = []
+
+        def route(request):
+            payload = json.loads(request.content)
+            model_inputs.append(json.loads(payload["contents"][0]["parts"][0]["text"]))
+            return httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps({
+                    "mode": next(modes), "save_to_notebook": False,
+                })}]},
+            }]})
+
+        async with httpx.AsyncClient(base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(route)) as remote:
+            self.service = HelpService({("sample", "v1"): book}, self.service.embed_query, Gemini(remote),
+                                       reviewed_recaps={("sample", "v1"): events})
+            body = {key: value for key, value in BODY.items() if key != "question"} | {"cutoff_ms": 63_000}
+            async with self.client() as client:
+                for mode, phrase, expected in (
+                    ("recap_recent", "I missed the last bit", ["recent"]),
+                    ("recap_story", "Bring me up to speed from the start", ["p1", "recent"]),
+                ):
+                    voice = await client.post("/v1/help", json=body | {"voice": True, "question": phrase})
+                    manual = await client.post("/v1/help", json=body | {"mode": mode})
+                    self.assertEqual(voice.status_code, 200)
+                    self.assertEqual(voice.json(), manual.json() | {"resolved_mode": mode})
+                    self.assertEqual([source["passage_id"] for source in voice.json()["sources"]], expected)
+                    self.assertEqual(model_inputs[-1], {"transcript": phrase, "book_title": "The Red Map"})
+
+                invalid = await client.post("/v1/help", json=body | {"voice": True, "question": "Recap please"})
+                self.assertEqual(invalid.status_code, 503)
+                self.assertEqual(len(model_inputs), 3)
+
+    async def test_gemini_voice_save_routes_the_clean_question_to_ask(self):
+        question = "Where is the red map?"
+        transcript = "Hey Bramble, where is the red map and save it"
+        replies = iter((
+            {"mode": "question", "save_to_notebook": True, "question": question},
+            proposal(),
+            {"supported": [True]},
+        ))
+        inputs = []
+
+        def generate(request):
+            payload = json.loads(request.content)
+            inputs.append(json.loads(payload["contents"][0]["parts"][0]["text"]))
+            return httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps(next(replies))}]},
+            }]})
+
+        async with httpx.AsyncClient(base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(generate)) as remote:
+            self.service.model = Gemini(remote)
+            async with self.client() as client:
+                reply = await client.post("/v1/help", json=BODY | {"voice": True, "question": transcript})
+
+        self.assertEqual(reply.status_code, 200)
+        body = reply.json()
+        self.assertEqual(body["resolved_mode"], "question")
+        self.assertIs(body["save_to_notebook"], True)
+        self.assertEqual(body["question"], question)
+        self.assertEqual(body["text"], "Mara shelved it.")
+        self.assertEqual(body["sources"][0]["passage_id"], "p1")
+        self.assertEqual(inputs[0]["transcript"], transcript)
+        self.assertEqual(inputs[1]["question"], question)
+
+    async def test_gemini_voice_commands_skip_answer_generation(self):
+        actions = iter((
+            {"mode": "seek_relative", "seek_seconds": -10, "save_to_notebook": False},
+            {"mode": "seek_relative", "seek_seconds": 25, "save_to_notebook": False},
+            {"mode": "save_current", "save_to_notebook": False},
+            {"mode": "seek_relative", "seek_seconds": 0, "save_to_notebook": False},
+        ))
+
+        def route(request):
+            data = json.loads(request.content)
+            self.assertIn("transcript", json.loads(data["contents"][0]["parts"][0]["text"]))
+            return httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps(next(actions))}]},
+            }]})
+
+        async with httpx.AsyncClient(base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(route)) as remote:
+            self.service.model = Gemini(remote)
+            async with self.client() as client:
+                for phrase, mode, seconds in (
+                    ("Rewind", "seek_relative", -10),
+                    ("Skip ahead twenty-five seconds", "seek_relative", 25),
+                    ("Put that answer in my notebook", "save_current", None),
+                ):
+                    reply = await client.post("/v1/help", json=BODY | {"voice": True, "question": phrase})
+                    self.assertEqual(reply.status_code, 200)
+                    self.assertEqual(reply.json()["resolved_mode"], mode)
+                    self.assertEqual(reply.json().get("seek_seconds"), seconds)
+                    self.assertEqual(reply.json()["outcome"], "command")
+                    self.assertEqual(reply.json()["cutoff_ms"], BODY["cutoff_ms"])
+                    self.assertNotIn("text", reply.json())
+                invalid = await client.post("/v1/help", json=BODY | {"voice": True, "question": "Rewind"})
+                self.assertEqual(invalid.status_code, 503)
+        self.assertIsNone(self.service.retrieval_work)
 
     async def test_gemini_retries_service_unavailable_during_generation_and_verification(self):
         responses = iter((

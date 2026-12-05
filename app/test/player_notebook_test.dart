@@ -20,7 +20,10 @@ const book = Book(
   durationMs: 120000,
   audioAsset: 'unneeded',
   chapters: [Chapter('c1', 'Saved chapter', 0)],
-  passages: {'p1': (id: 'p1', chapterId: 'c1', startMs: 9900, endMs: 10000)},
+  passages: {
+    'p1': (id: 'p1', chapterId: 'c1', startMs: 9900, endMs: 10000),
+    'p2': (id: 'p2', chapterId: 'c1', startMs: 12400, endMs: 14000),
+  },
 );
 
 class Player implements Narration {
@@ -133,9 +136,16 @@ class Speech implements PhoneSpeech {
 }
 
 class Transport implements HelpTransport {
+  Transport({this.twoSources = false});
+
+  final bool twoSources;
+
   @override
   HelpCall submit(HelpInput input) {
-    final text = switch ((input.mode, input.question)) {
+    final save =
+        input.voice && input.question == 'What does covert mean and save it';
+    final question = save ? 'What does covert mean?' : input.question;
+    final text = switch ((input.mode, question)) {
       (HelpMode.question, 'What does covert mean?') =>
         'Hidden from public view.',
       (HelpMode.question, _) => null,
@@ -144,6 +154,8 @@ class Transport implements HelpTransport {
     return (
       result: Future.value({
         ...input.toJson(),
+        if (input.voice) 'resolved_mode': 'question',
+        if (save) ...{'question': question, 'save_to_notebook': true},
         'outcome': text == null ? 'insufficient_evidence' : 'answer',
         'text': text ?? 'No evidence',
         'sources': [
@@ -153,6 +165,13 @@ class Transport implements HelpTransport {
               'chapter_id': 'c1',
               'start_ms': 9900,
               'end_ms': 10000,
+            },
+          if (text != null && twoSources)
+            {
+              'passage_id': 'p2',
+              'chapter_id': 'c1',
+              'start_ms': 12400,
+              'end_ms': 14000,
             },
         ],
       }),
@@ -315,6 +334,56 @@ void main() {
       expect(find.textContaining('1 hidden'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'voice saves a checked answer and each citation jumps to its audio position',
+    (tester) async {
+      const question = 'What does covert mean?';
+      final store = LocalData(sqlite3.openInMemory());
+      addTearDown(store.close);
+      final player = Player();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LibraryView(
+            books: const [book],
+            data: store,
+            progress: ProgressRepository(store),
+            narration: player,
+            speech: Speech()..transcript = 'What does covert mean and save it',
+            transport: Transport(twoSources: true),
+          ),
+        ),
+      );
+      await tapWidget(
+        tester,
+        find.descendant(
+          of: find.byType(InkWell),
+          matching: find.text(book.title),
+        ),
+      );
+      await tapText(tester, 'Ask');
+      expect(find.text('Saved chapter · 0:09'), findsOneWidget);
+      expect(find.text('Saved chapter · 0:12'), findsOneWidget);
+      expect(find.text('Jump'), findsNothing);
+      expect(find.text('Saved'), findsOneWidget);
+      final note = store.notebook(book.key, 15000).entries.single;
+      expect(note.userText, question);
+      expect(note.answer, 'Hidden from public view.');
+
+      for (final (index, position) in [9900, 12400].indexed) {
+        await tapText(tester, 'Notebook');
+        await tapText(tester, question);
+        expect(find.text('Jump'), findsNWidgets(2));
+        await tapWidget(tester, find.text('Jump').at(index));
+        expect(find.byTooltip('Back to library'), findsOneWidget);
+        expect(player.position, position);
+        expect(player.playCount, 0);
+
+        tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(15000);
+        await tester.pumpAndSettle();
+      }
     },
   );
 

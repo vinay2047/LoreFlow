@@ -29,9 +29,13 @@ String newIdentity() {
 }
 
 final class HelpTurn {
-  HelpTurn(this.mode);
+  HelpTurn(this._mode);
 
-  final HelpMode mode;
+  HelpMode _mode;
+  HelpMode get mode => _mode;
+  var _voice = false;
+  var _saveRequested = false;
+  HelpTurn? _previousAnswer;
   var phase = HelpPhase.opening;
   var question = '';
   String? clarification;
@@ -53,10 +57,12 @@ final class HelpSession {
     required PhoneSpeech speech,
     required HelpTransport transport,
     required bool Function() rewind,
+    void Function(HelpTurn)? saveAnswer,
     String Function() identity = newIdentity,
   }) : _speech = speech,
        _transport = transport,
        _rewind = rewind,
+       _saveAnswer = saveAnswer,
        _identity = identity {
     _playbackEvents = playback.changes.listen(_onPlayback);
   }
@@ -65,6 +71,7 @@ final class HelpSession {
   final PhoneSpeech _speech;
   final HelpTransport _transport;
   final bool Function() _rewind;
+  final void Function(HelpTurn)? _saveAnswer;
   final String Function() _identity;
   final _changes = StreamController<void>.broadcast();
   late final StreamSubscription<PlaybackCause> _playbackEvents;
@@ -133,6 +140,11 @@ final class HelpSession {
     final stop = _stop(keepFocus: false);
     final operation = _operation;
     final next = HelpTurn(mode)..question = question;
+    final visible = turn;
+    if (visible?.phase == HelpPhase.result &&
+        visible?.result?.outcome == HelpOutcome.answer) {
+      next._previousAnswer = visible;
+    }
     _turn = next;
     _notify();
     try {
@@ -212,7 +224,7 @@ final class HelpSession {
       _notify();
       return;
     }
-    await submitText(transcript);
+    await _submitQuestion(transcript, voice: true);
   }
 
   Future<void> stopCapture() async {
@@ -243,7 +255,10 @@ final class HelpSession {
     if (_current(operation, turn)) _notify();
   }
 
-  Future<void> submitText(String question) async {
+  Future<void> submitText(String question) =>
+      _submitQuestion(question, voice: false);
+
+  Future<void> _submitQuestion(String question, {required bool voice}) async {
     final turn = _turn;
     if (turn == null || !turn.ready || turn.mode != HelpMode.question) return;
     question = question.trim();
@@ -259,6 +274,8 @@ final class HelpSession {
     }
     turn
       ..question = question
+      .._voice = voice
+      .._saveRequested = false
       ..clarification = null;
     await _submit(turn);
   }
@@ -320,6 +337,7 @@ final class HelpSession {
           turn.mode,
           question: turn.mode == HelpMode.question ? turn.question : null,
           clarification: turn.clarification,
+          voice: turn._voice,
         ),
       );
       _call = call;
@@ -335,12 +353,44 @@ final class HelpSession {
           'The answer did not match this listening position. Try again.',
         );
       }
+      if (turn._voice && raw['outcome'] == 'command') {
+        await _applyVoiceCommand(turn, raw, operation);
+        return;
+      }
       final result = checkedResult(raw, book, turn.cutoffMs);
+      final mode = turn._voice
+          ? switch (raw['resolved_mode']) {
+              'question' => HelpMode.question,
+              'recap_recent' => HelpMode.recent,
+              'recap_story' => HelpMode.story,
+              null => throw const HelpException(
+                'Restart the story help service on the demo computer, then retry.',
+              ),
+              _ => throw const FormatException('Invalid voice action'),
+            }
+          : turn.mode;
       if (result.outcome == HelpOutcome.clarification &&
-          (turn.clarification != null || turn.mode != HelpMode.question)) {
+          (turn.clarification != null || mode != HelpMode.question)) {
         throw const HelpException('Story help could not resolve the question.');
       }
-      turn.result = result;
+      if (turn._voice && raw['save_to_notebook'] == true) {
+        if (mode == HelpMode.question) {
+          final question = raw['question'];
+          if (question is! String ||
+              question.trim().isEmpty ||
+              question.runes.length > 1000) {
+            throw const FormatException('Invalid question to save');
+          }
+          turn.question = question.trim();
+        }
+        turn._saveRequested = true;
+      }
+      turn
+        .._mode = mode
+        .._voice = false
+        .._previousAnswer = null
+        ..result = result;
+      if (mode != HelpMode.question) turn.question = '';
       if (result.outcome == HelpOutcome.clarification) {
         turn.phase = HelpPhase.result;
         _notify();
@@ -348,6 +398,9 @@ final class HelpSession {
       }
 
       turn.phase = HelpPhase.speaking;
+      if (turn._saveRequested && result.outcome == HelpOutcome.answer) {
+        _saveAnswer?.call(turn);
+      }
       _notify();
       var spoken = false;
       try {
@@ -387,6 +440,46 @@ final class HelpSession {
         turn.allowResume = false;
         await _stop(keepFocus: false);
       }
+    }
+  }
+
+  Future<void> _applyVoiceCommand(
+    HelpTurn turn,
+    Map<String, dynamic> raw,
+    int operation,
+  ) async {
+    bool current() => _current(operation, turn);
+    await _speech.cancel(keepFocus: false);
+    if (!current()) return;
+
+    HelpTurn? restored;
+    switch (raw['resolved_mode']) {
+      case 'seek_relative':
+        final seconds = raw['seek_seconds'];
+        if (seconds is! int || seconds == 0 || seconds.abs() > 86400) {
+          throw const FormatException('Invalid playback offset');
+        }
+        // Keep the command active until its own seek has settled.
+        turn.phase = HelpPhase.opening;
+        await playback.seek(turn.anchorMs + seconds * 1000, allowed: current);
+        if (!current()) return;
+      case 'save_current':
+        restored = turn._previousAnswer;
+        if (restored == null || restored.cutoffMs > playback.positionMs) {
+          _failed(turn, 'Ask a question or request a recap before saving.');
+          return;
+        }
+      default:
+        throw const FormatException('Invalid voice command');
+    }
+
+    _turn = restored;
+    if (restored != null && !restored.saved) _saveAnswer?.call(restored);
+    _notify();
+    if (turn.resume && playback.positionMs < playback.book.durationMs) {
+      await playback.play(
+        allowed: () => !_closed && _operation == operation,
+      );
     }
   }
 

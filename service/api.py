@@ -7,6 +7,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -18,13 +19,14 @@ from service.answers import (
     SINGLE_SOURCE_DEFINITION_SCHEMA, InvalidAnswer, cited_addressees, definition_pattern,
     definition_term, fact_verification_input, generation_plan, named_speaker,
     needs_fact_check, needs_speaker_check, read_proposal, read_single_source_definition, response,
+    response_identity,
     verification_input, verification_policy,
     verify_fact, verify_verdict,
 )
 from service.content import Encoder, load_library
-from service.gemini import BASE_URL as GEMINI_BASE_URL, Gemini
+from service.gemini import BASE_URL as GEMINI_BASE_URL, Gemini, VoiceAction
 from service.help_contract import (
-    QUESTION, HelpRequestError, book_title_key, parse_help_request, question_book_scopes,
+    QUESTION, SAVE_CURRENT, SEEK_RELATIVE, HelpRequestError, book_title_key, parse_help_request, question_book_scopes,
 )
 from service.ollama import ModelUnavailable, Ollama
 from service.recap import load_reviewed_recaps, reviewed_points
@@ -64,16 +66,54 @@ class HelpService:
         self.model_slot = asyncio.Lock()
         self.retrieval_work = None
 
+    def _scopes_other_book(self, question, book_id):
+        for title in question_book_scopes(question):
+            if scoped_books := self.book_ids_by_title.get(title):
+                return book_id not in scoped_books
+        return False
+
     async def answer(self, body, deadline, timings):
         deadline.remaining()
         request = parse_help_request(body, self.packages)
-        for title in question_book_scopes(request.question):
-            if scoped_books := self.book_ids_by_title.get(title):
-                if request.book_id not in scoped_books:
-                    return response(request)
-                break
+        if self._scopes_other_book(request.question, request.book_id):
+            result = response(request)
+            if request.voice:
+                result["resolved_mode"] = QUESTION
+            return result
         book = request.book_id, request.package_version
         loaded = self.library[book]
+        if request.voice:
+            action = VoiceAction(QUESTION)
+            if isinstance(self.model, Gemini):
+                if self.model_slot.locked():
+                    raise ModelUnavailable("Model busy")
+                started = self.clock()
+                try:
+                    async with self.model_slot:
+                        action = await self.model.voice_action(request.question, loaded.title, deadline.remaining())
+                finally:
+                    timings["voice_routing_ms"] = _elapsed(self.clock, started)
+            if action.mode in (SEEK_RELATIVE, SAVE_CURRENT):
+                result = response_identity(request) | {"resolved_mode": action.mode, "outcome": "command"}
+                if action.seek_seconds is not None:
+                    result["seek_seconds"] = action.seek_seconds
+                return result
+            if action.question and self._scopes_other_book(action.question, request.book_id):
+                return response(request) | {"resolved_mode": QUESTION}
+            question = (action.question or request.question) if action.mode == QUESTION else None
+            request = replace(request, mode=action.mode, question=question)
+            result = await self._answer(request, loaded, deadline, timings)
+            result["resolved_mode"] = action.mode
+            if action.save_to_notebook:
+                result["save_to_notebook"] = True
+                if action.question is not None:
+                    result["question"] = action.question
+            return result
+        return await self._answer(request, loaded, deadline, timings)
+
+    async def _answer(self, request, loaded, deadline, timings):
+        deadline.remaining()
+        book = request.book_id, request.package_version
         if request.mode != QUESTION and book in self.reviewed_recaps:
             points = reviewed_points(self.reviewed_recaps[book], request)
             if points:

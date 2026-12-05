@@ -537,6 +537,7 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       speech: widget.speech,
       transport: widget.transport,
       rewind: () => widget.data.rewindEnabled,
+      saveAnswer: _saveHelp,
     );
     WidgetsBinding.instance.addObserver(this);
     final narration = widget.narration;
@@ -773,7 +774,7 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   Future<void> _openNotebook() async {
     _covered = true;
     unawaited(_configureWake());
-    await Navigator.of(context).push<void>(
+    final position = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (context) =>
             NotebookView(data: widget.data, playback: _playback),
@@ -781,7 +782,11 @@ class _PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     );
     if (!mounted || _closing) return;
     _covered = false;
-    unawaited(_configureWake());
+    if (position != null) {
+      await _action(() => _help.seek(position));
+    } else {
+      unawaited(_configureWake());
+    }
   }
 
   @override
@@ -1124,7 +1129,11 @@ class _HelpPanelState extends State<_HelpPanel> {
                   turn.listening ? 'Listening…' : 'Opening microphone…',
                 ),
               ),
-              HelpPhase.waiting => const Text('Finding an answer…'),
+              HelpPhase.waiting => Text(
+                turn.mode == HelpMode.question
+                    ? 'Getting story help…'
+                    : 'Preparing your recap…',
+              ),
               HelpPhase.speaking ||
               HelpPhase.result when result != null => Semantics(
                 liveRegion: true,

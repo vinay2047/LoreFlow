@@ -567,13 +567,16 @@ def source_json(passage: Passage):
     }
 
 
-def response(request, outcome="insufficient_evidence", items=()):
-    identity = {
+def response_identity(request):
+    return {
         "request_id": request.request_id, "book_id": request.book_id,
         "package_version": request.package_version,
         "manifest_fingerprint": request.manifest_fingerprint, "cutoff_ms": request.cutoff_ms,
-        "outcome": outcome,
     }
+
+
+def response(request, outcome="insufficient_evidence", items=()):
+    identity = response_identity(request) | {"outcome": outcome}
     if outcome == "insufficient_evidence":
         return identity | {"text": NEUTRAL_TEXT, "sources": []}
     if outcome == "clarify":

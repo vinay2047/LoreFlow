@@ -28,12 +28,14 @@ final class HelpInput {
     this.mode, {
     this.question,
     this.clarification,
+    this.voice = false,
   });
 
   final HelpRequestIdentity identity;
   final HelpMode mode;
   final String? question;
   final String? clarification;
+  final bool voice;
 
   Map<String, Object> toJson() => {
     'request_id': identity.requestId,
@@ -42,6 +44,7 @@ final class HelpInput {
     'manifest_fingerprint': identity.manifestFingerprint,
     'cutoff_ms': identity.cutoffMs,
     'mode': mode.wireName,
+    if (voice) 'voice': true,
     if (question case final question?) 'question': question,
     if (clarification case final clarification?) 'clarification': clarification,
   };

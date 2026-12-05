@@ -12,7 +12,7 @@ your shell or git-ignored `.env` and run these commands from the repository root
 # Kokoro model, wake-word model, and debug APK.
 make setup
 
-# Every demo run: Kokoro, FastAPI, Android emulator, and Flutter.
+# Every demo run: Kokoro, FastAPI, and Flutter on a USB-connected Android device.
 make demo
 ```
 
@@ -20,12 +20,13 @@ make demo
 once, then use `make demo MODEL=qwen` or `make backend MODEL=qwen`. The
 backend-only Qwen command expects Ollama to be running.
 
+Enable USB debugging and authorize the computer on one connected Android device.
 The demo waits for Kokoro on `127.0.0.1:8002`, starts FastAPI on
-`127.0.0.1:8000`, launches the AVD named by `LOREFLOW_AVD` if needed, and runs
-`flutter run` against it. The Qwen demo also starts the pinned Ollama model.
+`127.0.0.1:8000`, forwards both ports over ADB, and runs Flutter on the device.
+The Qwen demo also starts the pinned Ollama model.
 Service logs go to `.loreflow/logs/`. Direct script invocations default to Qwen.
 
-Stop the demo with **Ctrl-C** or by quitting `flutter run`. On exit it sends SIGTERM to the services it started, waits for them to close, closes the emulator, and removes the demo lock. An Ollama server that was already running is left alone. If a run was interrupted or a stale demo lock remains, clean up with `./scripts/stop-demo.sh` (or `make stop`).
+Stop the demo with **Ctrl-C** or by quitting `flutter run`. On exit it stops the services it started and removes the demo lock. An Ollama server that was already running is left alone. If a run was interrupted or a stale demo lock remains, clean up with `./scripts/stop-demo.sh` (or `make stop`).
 
 Useful variants:
 
@@ -33,7 +34,8 @@ Useful variants:
 ./scripts/setup.sh --skip-ollama     # skip the model pull when it is already installed
 ./scripts/setup.sh --offline         # reuse the cached BGE encoder
 ./scripts/build.sh                   # rebuild content packages and the APK only
-./scripts/demo.sh --build            # rebuild, then start the full demo
+./scripts/demo.sh --build            # rebuild, then start the emulator demo
+./scripts/demo.sh --device           # start the demo on a connected Android device
 ./scripts/demo.sh --no-kokoro        # use the Android fallback voice only
 ./scripts/demo.sh --keep-emulator    # leave the emulator running on exit
 ./scripts/stop-demo.sh               # stop services and close the emulator
@@ -52,6 +54,8 @@ adb shell svc wifi enable
 ```
 
 Then tap **Retry**. The FastAPI and Kokoro ports are `8000` and `8002`.
+
+If voice help asks you to restart the service, stop the running FastAPI process and start `make backend` from this checkout. Then tap **Retry** to reuse the same transcript and playhead.
 
 ## Build the library
 
@@ -133,7 +137,7 @@ The emulator connects to the laptop's answer service at `http://10.0.2.2:8000` a
 
 ### Enable “Hey Bramble” in the Android demo
 
-Android uses Sherpa-ONNX 2.0.3 and the English GigaSpeech Zipformer 3.3M int8 model to detect “Hey Bramble” on-device. Android's on-device speech recognizer captures the question after wake detection. Setup uses a pretrained model and needs no account or API key. [Sherpa-ONNX release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3) · [English model and keyword setup](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html#sherpa-onnx-kws-zipformer-gigaspeech-3-3m-2024-01-01-english)
+Android uses Sherpa-ONNX 2.0.3 and the English GigaSpeech Zipformer 3.3M int8 model to detect “Hey Bramble” on-device. Android's on-device speech recognizer captures the request after wake detection. Wake detection setup uses a pretrained model and needs no account or API key. [Sherpa-ONNX release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3) · [English model and keyword setup](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html#sherpa-onnx-kws-zipformer-gigaspeech-3-3m-2024-01-01-english)
 
 From the repository root, stage the four model files for the debug APK. The generated `keywords.txt` is checked in alongside the model's upstream README.
 
@@ -162,7 +166,9 @@ sherpa-onnx-cli text2token --tokens "$model_dir/tokens.txt" --tokens-type bpe \
   app/android/app/src/debug/assets/wake-model/keywords.txt
 ```
 
-Rebuild and run on Android 12 or newer with on-device English speech recognition. Open **Listening settings** from the library, enable **Active Listening**, allow microphone access, and start narration. When the player shows **Listening for “Hey Bramble”**, say “Hey Bramble,” wait for **Listening…**, then ask your question. If microphone access was denied, you can grant it in Android’s app permissions. If the build lacks the model or the device cannot run wake detection, the player displays **Voice activation unavailable**. Tap **Ask** to speak or type. [Hands-free acceptance cases](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases)
+Rebuild and run on Android 12 or newer with on-device English speech recognition. Open **Listening settings** from the library, enable **Active Listening**, allow microphone access, and start narration. When the player shows **Listening for “Hey Bramble”**, say “Hey Bramble” and wait for **Listening…**. Then ask a question or, with the Gemini backend, say “What just happened?” for **Last minute** or “Catch me up from the start” for **Story so far**. “Give me a recap” defaults to **Last minute**. Both recap options stop at the playhead where narration paused. If microphone access was denied, you can grant it in Android’s app permissions. If the build lacks the model or the device cannot run wake detection, the player displays **Voice activation unavailable**. Tap **Ask** to speak or type. [Hands-free acceptance cases](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases)
+
+With the Gemini backend, say “Who was Peterson? Save the answer” to ask and save in one request. “Bookmark that answer” saves the previous answer or recap in the current player. Say “Rewind 10 seconds” or “Skip ahead 30 seconds” to move from the paused playhead. Rewind and fast forward default to 10 seconds when you omit the duration.
 
 For the full demo on a USB-connected phone, run the laptop services above, then forward the two loopback ports and launch the debug app with USB mode enabled. Wake detection and question capture also work with the ports disconnected.
 

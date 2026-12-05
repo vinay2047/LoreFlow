@@ -7,6 +7,9 @@ from dataclasses import dataclass
 QUESTION = "question"
 RECENT = "recap_recent"
 STORY = "recap_story"
+SEEK_RELATIVE = "seek_relative"
+SAVE_CURRENT = "save_current"
+MAX_SEEK_SECONDS = 86_400
 BOOK_SCOPE = re.compile(r"^(?:in|from|according to)\s+(.+)$", re.IGNORECASE)
 SCOPE_BOUNDARY = re.compile(r"[,;:]|\s+(?=(?:what|who|where|when|why|how|which)\b)", re.IGNORECASE)
 
@@ -58,6 +61,7 @@ class HelpRequest:
     question: str | None
     clarification: str | None
     package: ContentPackage
+    voice: bool = False
 
 
 def parse_help_request(
@@ -78,6 +82,10 @@ def parse_help_request(
     mode = body.get("mode")
     if mode not in (QUESTION, RECENT, STORY):
         raise HelpRequestError(422, "Invalid mode")
+
+    voice = body.get("voice", False)
+    if type(voice) is not bool or (voice and (mode != QUESTION or "clarification" in body)):
+        raise HelpRequestError(422, "Invalid voice request")
 
     question = clarification = None
     if mode == QUESTION:
@@ -114,6 +122,7 @@ def parse_help_request(
         question=question,
         clarification=clarification,
         package=package,
+        voice=voice,
     )
 
 
