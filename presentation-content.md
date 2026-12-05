@@ -1,252 +1,214 @@
-# LoreFlow — Presentation Content & Slidewise Requirements
+# LoreFlow — Presentation Content & Slidewise Blueprint (14 Slides)
 
-> **Target Deliverable:** `LoreFlow_DTI_Presentation.pptx` (**10 slides maximum**, per `project-checklist.md`)\
-> **Source Basis:** `project-checklist.md`, `LOREFLOW_IMPLEMENTATION_PLAN.md`, `PRODUCT.md`, `DESIGN.md`, `README.md`, `LoreFlow Innovation.pdf`, `project screenshots/`, and automated test results (`48` Python + `42` Flutter unit tests passing).\
-> **Note on Placeholders:** Items marked `[TEAM INPUT NEEDED]` represent non-code deliverables (group number, member names, raw empathize interview counts, mind-map images, individual contributions, external Figma/Canva links) that must be filled in by the team before final export.
-
----
-
-## Global Deck Requirements (from `project-checklist.md`)
-
-- **File name:** `LoreFlow_DTI_Presentation.pptx`
-- **Slide limit:** **10 slides maximum** (9 core slides + optional Slide 10 for readable brainstorming/mind-map evidence).
-- **Design & Visual Consistency:** Align slide styling with `DESIGN.md` and `LoreFlow Innovation.pdf` (warm cream surface, dark olive/teal primary, muted sage accents, apricot highlights, Literata + clean sans-serif typography).
-- **Verification before upload:**
-  - Confirm PPTX opens cleanly and has $\le 10$ slides.
-  - Confirm all screenshots, mind maps, and diagrams are readable at presentation scale.
-  - Upload full-resolution originals (brainstorming notes, mind maps, wireframes, screenshots, demo recording) to their respective submission folders (`Brainstorming_and_Mind_Maps/`, `Design_Files_and_Links/`, `Screenshots_and_Demo/`).
+> **Target Deliverable:** `LoreFlow_DTI_Presentation.pptx` (**14 slides**)\
+> **Source Basis:** `README.md`, `PRODUCT.md`, `DESIGN.md`, `LOREFLOW_IMPLEMENTATION_PLAN.md`, `LoreFlow Innovation.pdf`, `project screenshots/` (`01`–`10`), field research (`N = 37`), and automated verification (**64 Python + 52 Flutter = 116 passing tests**).
 
 ---
 
-## Slide 1 — Project Title, Group Number & Team Members
+## Global Design & Visual Consistency
+- **Palette (`DESIGN.md`):** Warm cream surface (`Light Mode`) / warm charcoal (`Night Mode`), dark olive primary controls, muted sage saved progress, apricot highlights (**Ask** / badges).
+- **Typography:** **Literata** serif for headings/book titles paired with clean system sans-serif for labels, citations, and metrics.
+- **Screenshots:** Every feature slide pairs concise, scannable bullets with the matching screenshot from `project screenshots/` (`01`–`10`).
 
-**Checklist Requirement:** Project title, group number, and team members.
+---
 
-### Slide Content
+## Slide 1 — Title, Group Number & Team Members
+
 - **Title:** **LoreFlow**
-- **Subtitle:** *An audiobook companion that respects your place in the story*
-- **Tagline:** Spoken and typed contextual clarification, spoiler-free recaps, and a playhead-aware notebook — grounded only in passages you have already heard.
+- **Subtitle:** *An offline-first audiobook companion that respects your place in the story*
+- **Tagline:** Hands-free contextual Q&A, dynamic character relationship graphs, multilingual scaffolding, and spoiler-free recaps—grounded strictly in passages you have already heard.
 - **Metadata Block:**
-  - **Group Number:** `[TEAM INPUT NEEDED: Insert Group Number]`
-  - **Team Members:** `[TEAM INPUT NEEDED: List all team members & roll numbers/IDs]`
+  - **Group:** Group 5 (11 members: AI & Speech · Frontend & UX · Backend & Verification)
   - **Course / Track:** Design Thinking & Innovation (DTI)
-
-### Visuals & Layout
-- Clean title layout using the LoreFlow palette (warm cream background, dark olive/teal accent bar).
-- Optional thumbnail pairing of the two bundled book covers:
-  - `app/assets/covers/blue-carbuncle.jpg` (*The Adventure of the Blue Carbuncle*)
-  - `app/assets/covers/engineers-thumb.jpg` (*The Adventure of the Engineer's Thumb*)
+- **Visuals:** Warm cream/charcoal title slide with book cover thumbnails (`app/assets/covers/blue-carbuncle.jpg` & `app/assets/covers/engineers-thumb.jpg`).
 
 ---
 
-## Slide 2 — Empathize: Findings & User Pain Points
+## Slide 2 — The Problem: "The Comprehension Break"
 
-**Checklist Requirement:** Empathize findings and user pain points (who you spoke with or observed, how you gathered feedback, and what users struggled with).
-
-### Slide Content
-- **Research & Evidence Gathering:**
-  - `[TEAM INPUT NEEDED: Add primary user research details — e.g., number of audiobook listeners interviewed/observed, survey count, and observation context]`
-  - **Behavioral & Industry Evidence (`LoreFlow Innovation.pdf`, pp. 3–5):**
-    - **86%** value multitasking while listening; **84%** value listening on the go; **70%** value an alternative to screen time *(APA/Edison Research, June 2026)*.
-    - **Mind-wandering gap:** **50.6%** mind-wandering during listening vs. **35.6%** during silent reading *(Varao Sousa, Carriere & Smilek, 2013)* — listeners drift and miss key details.
-    - **Abandonment risk:** Readers/listeners abandon books at **28% average progress** after stalling ~23 days, most often in dense fiction like thrillers and fantasy *(The StoryGraph)*.
-- **Core User Pain Points ("The Comprehension Break"):**
-  1. **Hands/eyes occupied:** Listeners are walking, commuting, jogging, or cooking — unlocking a phone breaks attention and interrupts narration.
-  2. **Spoiler anxiety:** Searching online or flipping ahead risks spoiling later reveals, character aliases, or plot twists.
-  3. **Slow, disruptive recovery:** A typical phone search takes ~60 seconds (Stop $\rightarrow$ Unlock $\rightarrow$ Search $\rightarrow$ Risk spoiler $\rightarrow$ Find your place again).
-  4. **Lost threads after breaks:** Returning after days away leaves listeners unsure who a character is, what an unfamiliar word meant, or what happened last.
-
-### Visuals & Layout
-- Left: **"The Comprehension Break"** flow diagram (`Listening` $\rightarrow$ `Unknown reference` $\rightarrow$ `Ignore it (miss motives)` vs. `Search on phone (risk spoilers & lose immersion)`), adapted from `LoreFlow Innovation.pdf` p. 2.
-- Right: Key stats callout cards (`86%` multitask, `50.6%` vs `35.6%` mind-wandering, `28%` abandonment point) + `[TEAM INPUT NEEDED: 1–2 direct user quotes from Empathize interviews]`.
+- **What Happens Today:**
+  - Listeners are walking, running, commuting, or doing chores when they hear an unfamiliar word, lose track of a character's alias/house, or forget what happened last session.
+  - **Two bad choices today:**
+    1. **Ignore it** $\rightarrow$ lose plot motives, confuse characters, and eventually abandon the book.
+    2. **Stop and search on phone** $\rightarrow$ ~60-second interruption (Stop $\rightarrow$ Unlock $\rightarrow$ Google/Wiki $\rightarrow$ Risk spoilers $\rightarrow$ Find your place again).
+- **Visual:** Flow diagram of **"The Comprehension Break"** (`Listening` $\rightarrow$ `Missed word / character / plot` $\rightarrow$ `Ignore (lose immersion)` vs. `Search phone (60s disruption + spoilers)`).
 
 ---
 
-## Slide 3 — Define: Problem Statement & Project Objectives
+## Slide 3 — Empathize: Field Research, Survey Demographics & Pain Points
 
-**Checklist Requirement:** Define stage, problem statement, and objectives (the user need prioritized and the problem statement that guided the project).
+- **Field Research (`N = 37` campus interviews — athletic ground, gymnasium, hostel corridors, transit routes):**
+  - **Running & outdoor jogging:** 11 (29.7%)
+  - **Cleaning & chores:** 9 (24.3%)
+  - **Commuting & walking:** 7 (18.9%)
+  - **Gym & strength workouts:** 6 (16.2%)
+  - **Mixed / late-night:** 4 (10.8%)
+- **Industry & Cognitive Evidence:**
+  - **86%** value multitasking while listening *(APA / Edison Research)*.
+  - **50.6%** mind-wandering on audio vs. **35.6%** silent reading *(Varao Sousa, Carriere & Smilek, 2013)*.
+  - **28%** abandon dense fiction after a ~23-day gap *(The StoryGraph)*.
+- **Direct Listener Quotes:**
+  - *"When I'm three kilometers into a run and forget who a side character is, I'm not stopping to pull off sweaty gloves and Google them — I just accept being confused for the next two chapters."* — *2nd-year runner · campus ground*
+  - *"Last month I looked up a detective's name mid-book, and Google's autocomplete immediately spoiled that he was the murderer."* — *Daily commuter · mystery listener*
+- **Synthesis:** *The body is occupied, the eyes are away — and a spoiler is one search away.*
 
-### Slide Content
+---
+
+## Slide 4 — Market Gap & Competitive Differentiation
+
+- **Why Existing Platforms Fall Short:**
+
+| Capability | **Audible / Spotify** | **Kindle (X-Ray)** | **Generic AI Chatbots** | **LoreFlow** |
+| --- | :---: | :---: | :---: | :---: |
+| **Hands-free voice Q&A while playing** | No | No (screen-only) | Manual copy/paste | **Yes ("Hey Jarvis" + auto-resume)** |
+| **Zero-spoiler `cutoff_ms` horizon** | N/A | Partial (chapter-level, leaks aliases) | No (knows whole book) | **Yes (exact sentence `end_ms`)** |
+| **Visual Temporal Character Graph** | No | Static list only | No | **Yes (playhead-filtered + clickable edges)** |
+| **Multilingual "Code-Switch" Answers** | No | Dictionary only (English) | Unverified / spoilers | **Yes (20+ languages + English citations)** |
+| **Offline Playback + Local Notebook** | Playback only | Highlighting (no playhead gate) | Online only | **Yes (100% offline SQLite + rewind gate)** |
+
+- **Unique Value Proposition:** LoreFlow is the only audiobook player that pairs **exact sentence-level spoiler protection** with **hands-free voice Q&A**, a **playhead-filtered visual character graph**, and **cross-lingual scaffolding**.
+
+---
+
+## Slide 5 — Define: Problem Statement & Project Objectives
+
 - **Prioritized User Need:**
-  - Listeners of narrative fiction need a **fast, hands-free or low-friction way** to clarify unfamiliar words, characters, and recent events **without leaving the player or encountering future-chapter spoilers**, and to save useful context for later.
+  - Audiobook listeners need a **fast, hands-free, zero-spoiler way** to clarify words, character relationships, and recent events using **only what they have already heard**, and to save context for later without breaking immersion.
 - **Problem Statement:**
-  - *How might we help audiobook listeners recover missed context (words, characters, relationships, and plot events) mid-story using only what they have already heard, so they can stay immersed and resume listening at the exact right place?*
-- **Project Objectives (Grounded in `PRODUCT.md` & `LOREFLOW_IMPLEMENTATION_PLAN.md`):**
-  1. **Zero-spoiler Knowledge Horizon:** Enforce a strict `cutoff_ms` at the current playhead so retrieval, answers, recaps, and notebook visibility never leak future passages.
-  2. **Brief, Verifiable Help:** Deliver concise quick glosses (~3–5 words) and deeper cited explanations ($\le 20$s) backed by exact chapter and timestamp citations, or honestly say *"I couldn't find an answer in the story so far."*
-  3. **Hands-Free & Resilient Playback:** Support opt-in wake-phrase asking (*"Hey Bramble"*) and on-device voice capture, with reliable typed fallback, offline playback, and automatic resume.
-  4. **Playhead-Aware Notebook:** Let listeners save answers, recaps, unanswered questions, and personal *Theory* notes scoped to the exact book and edition.
-
-### Visuals & Layout
-- **Knowledge Horizon Diagram** (from `LoreFlow Innovation.pdf` p. 9): Timeline split at playhead **`T`** (`Heard Passages — Available to retrieval` vs. `Future Chapters — Excluded from retrieval`).
-- 4 concise objective pillars below the diagram.
+  - *How might we help audiobook listeners recover missed context (words, characters, relationships, and plot events) mid-story using only what they have already heard, so they stay immersed and resume at the exact right place?*
+- **Core Design Objectives:**
+  1. **Strict Knowledge Horizon (`cutoff_ms`):** Never reveal a passage, alias, graph edge, or notebook entry beyond the current playhead.
+  2. **Brief, Cited Answers:** Ground every claim in exact verbatim excerpts with chapter + timestamp, or honestly say *"I couldn't find an answer in the story so far."*
+  3. **Accessible & Inclusive:** Support hands-free wake phrase, typed fallback, and multilingual responses (Hindi, Bengali, Spanish, etc.).
+- **Visual:** **Knowledge Horizon Diagram** (`Heard Passages <= cutoff_ms` vs. `Future Passages Excluded`).
 
 ---
 
-## Slide 4 — Ideate: Brainstorming, Ideas Considered & Mind Map
+## Slide 6 — Ideate: From Pain Points to Implemented Solution
 
-**Checklist Requirement:** Ideate stage, brainstorming activities, ideas generated, and a readable mind map. *(Note: Use Slide 10 if needed to display the mind map / brainstorming evidence at readable size.)*
-
-### Slide Content
-- **Brainstorming Activities:**
-  - `[TEAM INPUT NEEDED: Describe the team's brainstorming session(s) — e.g., Crazy 8s, How Might We prompts, affinity mapping]`
-- **Ideas Considered & Scope Decisions (`LoreFlow Innovation.pdf` p. 13 & `LOREFLOW_IMPLEMENTATION_PLAN.md` §7):**
-  - **Selected for MVP / Working Demo:**
-    - Two complete, timestamp-aligned public-domain audiobooks (*The Blue Carbuncle* & *The Engineer's Thumb*) to prove book switching and isolated progress/notes.
-    - Hybrid retrieval (BM25 + semantic embeddings via RRF) + LLM generation with strict verbatim-quote verification.
-    - Two-level help (quick word gloss vs. deeper story/character answer), brief recaps (*Last minute* & *Story so far*), and a spoiler-gated Notebook.
-    - Opt-in on-device wake phrase (*"Hey Bramble"* via Sherpa-ONNX) + Android on-device STT + local Kokoro TTS with offline Android TTS fallback.
-  - **Considered & Deferred to Pilot / Later Releases:**
-    - *Pilot:* One-tap earlier-scene audio replay with return-to-position, dedicated character/relationship cards, theory-to-evidence linking.
-    - *Later:* Adaptive playback speed, spaced-repetition vocabulary practice, ambient audio, custom companion personas.
-- **Why This Concept Won:**
-  - Prioritizes **core reliability and zero-spoiler trust** before richer immersion, and keeps playback + notebook 100% functional offline even when the local answer service is stopped.
-
-### Visuals & Layout
-- `[TEAM INPUT NEEDED: Insert readable Mind Map image (and/or move full-size Mind Map to Slide 10 and reference it here)]`
-- Compact comparison table: **MVP (Built Now)** vs. **Pilot** vs. **Later** (from `LoreFlow Innovation.pdf` p. 13).
+- **Ideation Process:**
+  - Ran structured **How Might We (HMW)** framing and **affinity clustering** over the 37 interview pain points, grouping ideas into four pillars: *Hands-free trigger*, *Spoiler-safe memory*, *Character/relationship clarity*, and *Language accessibility*.
+- **Selected for Working System (Built & Verified):**
+  - **Two Complete Public-Domain Audiobooks** (*The Blue Carbuncle*, 41:34; *The Engineer's Thumb*, 42:03) proving isolated per-book progress & notes.
+  - **Hybrid Retrieval + Adaptive Windows:** BM25 + `BGE-small` (RRF) with automatic local vs. story-wide window sizing and verbatim quote verification.
+  - **Hands-Free Voice Pipeline:** On-device `"Hey Jarvis"` (`openWakeWord` ONNX + AEC/NS) $\rightarrow$ Android STT $\rightarrow$ Kokoro / Android locale TTS.
+  - **Temporal Character Relationship Graph:** Offline visual canvas + BFS lineage & edge-tap Q&A.
+  - **Multilingual "Code-Switch" Scaffolding:** On-demand or default answers in 20+ languages.
+- **Deferred to Pilot / Later:** One-tap audio replay of cited scenes, spaced-repetition vocabulary cards, ambient soundscapes.
 
 ---
 
-## Slide 5 — Prototype: Wireframes & Design Revisions
+## Slide 7 — Prototype: Design System & UI Implementation
 
-**Checklist Requirement:** Prototype stage, wireframes, and design revisions, and how they informed the working app.
-
-### Slide Content
-- **From Early Concept to Working Prototype:**
-  - **Design System (`DESIGN.md`):** Warm cream surface (`Light Mode`) and warm charcoal (`Night Mode`), muted sage for saved progress, dark olive for playback/primary actions, apricot for cover mat and **Ask**, paired with **Literata** serif titles for a calm, book-first reading feel.
-  - **Wireframes / Early Mockups:** `[TEAM INPUT NEEDED: Add wireframe screenshots or Figma/Canva prototype snapshots and link]`
-- **Key Design Revisions Informed by Prototyping:**
-  1. **Single-screen Player Focus:** Centered square cover art above title/credits, grouped transport controls (rewind, Play/Pause, forward), followed directly by **Ask**, **Recap**, and **Notebook**.
-  2. **Voice + Typed Co-existence:** Added an immediate **Type** route alongside 12-second voice capture, plus keyboard submission and editable recognized text so misheard proper names (e.g., *Holmes*, *Hatherley*, *Ryder*) can be fixed without losing the frozen story cutoff.
-  3. **Explicit Distinctions in UI:** Separated *"I couldn't find an answer in the story so far"* (neutral grounded outcome) from service-unavailable errors (Retry / Play), and added a clear **Theory** tag in Notebook to separate personal interpretations from sourced facts.
-  4. **Cutoff Transparency:** Surfaced the exact `cutoff` timestamp on recap results and chapter/timestamp labels on cited answers.
-
-### Visuals & Layout
-- Side-by-side evolution: `[TEAM INPUT NEEDED: Early Wireframe]` $\rightarrow$ **Implemented UI** (`project screenshots/03-player-light.png` & `project screenshots/12-player-night.png`, or `04-recap-options-light.png`).
+- **Design System (`DESIGN.md`):**
+  - Warm cream (`Light`) and warm charcoal (`Night`) surfaces, dark olive primary transport, muted sage progress, apricot **Ask** / accent badges, and **Literata** serif titles.
+- **Key Design Decisions:**
+  1. **Single-Screen Player Focus:** Centered square cover art above title/credits, transport controls, and quick actions (**Ask**, **Recap**, **Notebook**, **Characters**).
+  2. **Voice + Typed Co-existence:** Immediate **Type** fallback, editable recognized text, and distinct neutral vs. service-error states.
+  3. **Playhead Transparency:** Exact `cutoff` timestamps on recaps, citations, and the Character Graph header.
+- **Screenshots:**
+  - `project screenshots/01-library.jpg` — *Library shelf with resume progress*
+  - `project screenshots/03-player.jpg` — *Now listening player with Ask, Recap, Notebook & Characters*
 
 ---
 
-## Slide 6 — Test: User Feedback, Verification & Changes Made
+## Slide 8 — Solution & Tech Stack: End-to-End Architecture
 
-**Checklist Requirement:** Test stage, feedback, what changed as a result, and any remaining limitations.
-
-### Slide Content
-- **Testing & Verification Conducted (Achieved Records):**
-  - **Automated Verification (Current Repo State):**
-    - **48 Python unit tests** (`service/tests`) passing — covering request validation (`422`), package/fingerprint matching (`409`), strict `cutoff_ms` evidence filtering, hybrid BM25 + BGE retrieval & RRF fusion, recap windowing, and verbatim citation verification.
-    - **42 Flutter tests** (`app/test`) passing — covering played-range merging/gaps/rewinds, active help request identity & stale-callback rejection, notebook visibility boundaries, and failed-write recovery.
-    - **CI Pipeline (`.github/workflows/unit-tests.yml`):** Runs Python + Flutter suites and compiles the Android debug APK.
-  - **Wake-Phrase & Device Verification (`LOREFLOW_IMPLEMENTATION_PLAN.md` §9, Dec 5–6, 2026):**
-    - *"Hey Bramble"* (Dec 6, emulator): Paused and opened capture for *"Hey Bramble"*; ignored *"Bramble"* and *"Hey Brambles"*; matched **7/7** quiet synthesized samples with **0 false wake matches** across both complete audiobooks (~83.6 min total audio).
-    - Prior *"Hey Genie"* baseline (Dec 5, physical phone CPH2767 + emulator): **145 ms** mic handoff on phone; **1.10s** wake-to-ready in airplane mode; **12/28** mixed-with-narration matches; **0** false triggers across both audiobooks.
-  - **Team / User Listening Feedback:** `[TEAM INPUT NEEDED: Summarize qualitative feedback from team/user test sessions]`
-- **Key Changes Made as a Result of Testing:**
-  - **Wake-phrase change & competing keyword:** Switched to *"Hey Bramble"* with competing keyword *"Hey Brambles"* (`keywords.txt`) to eliminate accidental triggers during narration; wake-to-ready measured at **1.16s** (Dec 6).
-  - **Grounding & dialogue fixes (from git history):** Added speaker verification for quoted dialogue, rebuttal checking against eligible passages, dialogue-correction grounding, separate vocabulary meaning generation, and playhead-gated notebook visibility.
-  - **Audio polish:** Added a quiet lead-in cue before Kokoro companion speech and keyboard submit for typed questions.
-- **Remaining Limitations (Honest Scope):**
-  - Formal **Section 8 listening trial** (3+ external listeners, 60 held-out prompt-position pairs, 20 warm + 4 cold latency benchmarks) is defined in `LOREFLOW_IMPLEMENTATION_PLAN.md` and pending final scored execution.
-  - Wake phrase requires waiting for the listening cue (~1.1s) rather than one-breath continuous capture.
-  - Earlier-scene tap-to-replay is deferred to the Pilot.
-
-### Visuals & Layout
-- Verification scorecard table (Automated Tests: `48 Python + 42 Flutter`, Wake-word: `7/7 quiet, 0 false triggers across 83.6 min`, Phone handoff: `145 ms`) + screenshot of no-answer/fallback handling (`project screenshots/09c-question-no-answer-light.png` or `09b-typed-question-light.png`).
+- **Android App (Flutter + Kotlin):**
+  - **Playback & Storage:** Media3 ExoPlayer/MediaSession + local SQLite (`progress`, `played_range`, `notebook`, `preference`) keyed by `(book_id, package_version)`.
+  - **Speech & Wake Word:** **openWakeWord** (`melspectrogram.onnx`, `embedding_model.onnx`, `hey_jarvis_v0.1.onnx`) on `onnxruntime-android:1.20.0` with `AcousticEchoCanceler` + `NoiseSuppressor`, Android on-device `SpeechRecognizer`, and **Kokoro TTS** (`bm_george`) / dynamic Android `TextToSpeech` locale routing.
+- **Local Answer Service (Python 3.14 + FastAPI):**
+  - **Retrieval & Graph:** `BAAI/bge-small-en-v1.5` + BM25 (RRF) with adaptive context-window sizing (`service/retrieval.py`), plus pure-Python BFS temporal graph (`service/graph.py`, `GET /v1/graph/...`).
+  - **Models & Verification:** `gemini-3.5-flash-lite` with automatic HTTP `503` fallback (`3.5 → 3.1 → 2.5 Flash-Lite`) or local Ollama (`qwen3.5:9b-q4_K_M`), enforcing a 20s deadline and verbatim English quote verification (`service/answers.py`).
+- **Visual:** 4-box architecture diagram (`Flutter + SQLite + openWakeWord` $\leftrightarrow$ `FastAPI /v1/help & /v1/graph` $\leftrightarrow$ `Gemini / Ollama` + `Kokoro / Android TTS`).
 
 ---
 
-## Slide 7 — Final Solution, Key Features & Screenshots
+## Slide 9 — Feature Deep Dive 1: Hands-Free Wake Word & Adaptive Retrieval
 
-**Checklist Requirement:** Final solution, key features, and screenshots of the final app.
-
-### Slide Content
-- **Architecture Overview:**
-  - **Android App (Flutter + Kotlin):** Offline audio playback (`media_session` / audio focus), SQLite progress & notebook storage keyed by `(book_id, package_version)`, Sherpa-ONNX 2.0.3 wake detector, Android on-device `SpeechRecognizer`, and Kokoro TTS client (with offline Android TTS fallback).
-  - **Local Answer Service (Python FastAPI + Ollama):** Stateless `POST /v1/help` endpoint with `BAAI/bge-small-en-v1.5` embeddings + BM25 hybrid retrieval, `qwen3.5:9b-q4_K_M` structured generation, and verbatim quote/speaker verification within a 20s deadline.
-- **Key Implemented Features:**
-  1. **Offline Library & Book Switching:** Two complete Sherlock Holmes audiobooks (*The Blue Carbuncle*, 41:34; *The Engineer's Thumb*, 42:03) with independent resume positions and played ranges.
-  2. **Contextual Ask (Voice, Wake Word & Typed):** *"Hey Bramble"* or tap **Ask** $\rightarrow$ freeze `cutoff_ms` $\rightarrow$ grounded answer with chapter + timestamp citations + optional Kokoro spoken reply + optional 5s auto-rewind.
-  3. **Spoiler-Free Recaps:** *Last minute* (60s window) and *Story so far* (opening, turning point, latest development), using reviewed recap points or verified model synthesis.
-  4. **Playhead-Aware Notebook:** Save answers, recaps, unanswered questions, or personal *Theory* notes; future entries stay hidden behind an aggregate count after a rewind until playback reaches them.
-  5. **Light & Night Modes:** Full Material 3 warm cream and warm charcoal themes.
-
-### Visuals & Layout (Curated 4–5 Screenshots from `project screenshots/`)
-- `01-library-light.png` — Library shelf with two bundled titles & progress labels
-- `03-player-light.png` — Player with cover art, chapter, transport, Ask/Recap/Notebook
-- `05-recap-result-light.png` (or `14-recap-result-night.png`) — Cited recap/answer with cutoff & sources
-- `06-notebook-light.png` (or `15-notebook-night.png`) — Notebook with saved entries & Theory notes
-- `17-voice-capture-night.png` (or `09-voice-capture-light.png`) — Voice capture / Night mode showcase
+- **What It Does:**
+  - Say **"Hey Jarvis"** while listening (opt-in via **Listening settings**) or tap **Ask**.
+  - **Adaptive Context-Window Sizing:** Automatically judges targeted questions (`6,000`-char local hits + neighbors) vs. broad/list questions like *"list all the characters in the story"* (`12,000`-char budget across 14 evenly spaced story-wide windows).
+- **User Empathy Angle:**
+  - *Hands-free immersion:* Multitasking listeners don't have to unlock their phone or lose focus.
+  - *No dead ends after long breaks:* Broad overview questions actually work instead of failing when keywords don't match a single paragraph.
+- **Screenshots:**
+  - `project screenshots/02-listening-settings.png` — *Listening settings (`"Hey Jarvis"` + Help response language)*
+  - `project screenshots/04-broad-characters-question.jpg` — *Broad story-wide character recap with multi-part citations*
 
 ---
 
-## Slide 8 — Working Demonstration & Final Outcome
+## Slide 10 — Feature Deep Dive 2: Dynamic Temporal Character Relationship Graph
 
-**Checklist Requirement:** Working demonstration and final outcome.
-
-### Slide Content
-- **How the Demo Runs (Laptop + Android Emulator / USB Phone):**
-  - **Offline Mode:** App launches directly to the Library; both books play, seek, track played ranges, and save/view Notebook entries with FastAPI stopped.
-  - **Connected Local AI Mode:** Laptop runs `service` (FastAPI on `127.0.0.1:8000`), `Ollama` (`qwen3.5:9b-q4_K_M`), and `Kokoro` speech worker (`127.0.0.1:8002`); emulator connects via `10.0.2.2` (or USB phone via `adb reverse`).
-- **Live Walkthrough Flow (Mapped to Acceptance Cases `D-01` – `D-15`):**
-  1. **Library & Playback (`D-01`–`D-03`):** Open *The Blue Carbuncle*, play across chapters, seek, and verify persistent resume & played intervals.
-  2. **Spoiler Boundary (`D-07`):** Ask about a reveal *before* its sentence finishes (neutral/earlier-only answer), then *after* the reveal (cited answer), then rewind (future facts hidden again).
-  3. **Hands-Free & Typed Ask (`D-04`, `D-05`, `D-14`):** Trigger via *"Hey Bramble"* or tap **Ask** / **Type**; hear Kokoro companion voice and observe auto-resume.
-  4. **Recap & Notebook (`D-09`, `D-11`):** Generate a *Last minute* or *Story so far* recap, save it to Notebook, add a *Theory* note, and verify book-switching isolation (`D-12`).
-- **Final Outcome:**
-  - A working, end-to-end Android audiobook companion with verified retrieval, citation grounding, offline resilience, and **90 passing automated tests** (`48` Python + `42` Flutter) plus **23 captured UI screenshots** across Light and Night modes.
-  - `[TEAM INPUT NEEDED: Insert link to recorded demo video / backup screen recording in Screenshots_and_Demo/]`
-
-### Visuals & Layout
-- Left: Clean 4-step demo architecture diagram (`Android App [Flutter + Sherpa-ONNX + SQLite]` $\leftrightarrow$ `FastAPI /v1/help [BM25 + BGE-small]` $\leftrightarrow$ `Ollama [qwen3.5:9b]` + `Kokoro TTS`).
-- Right: `project screenshots/19-engineers-thumb-night.png` or `20-seeking-and-playback-night.png` + Demo Video link badge.
+- **What It Does:**
+  - **Offline Visual Graph (`Characters`):** Pan/zoom canvas displaying *only* characters, aliases, and connections reached at `playback.positionMs`.
+  - **Tap-to-Ask & Voice Lineage:** Tap any node or edge (e.g., `John Watson ↔ Sherlock Holmes` · `friend`) to inspect its verbatim quote and launch *"Where did they meet?"* or *"How are they connected?"* (`graph_entities` + BFS shortest path).
+  - **Honorific-Tolerant & Relationship-Aware:** Spoken `"Mrs Hudson"` matches `"Mrs. Hudson"`, and `RELATIONSHIP_TASK` answers interaction-based connections cleanly.
+- **User Empathy Angle:**
+  - *Solves the "Russian novel / epic fantasy" overload:* Listeners visually untangle characters, houses, and aliases at a glance—without ever seeing a future-chapter spoiler or identity twist.
+- **Screenshots:**
+  - `project screenshots/08-character-graph.png` — *Auto-fitted Character Graph (`11 characters · 7 connections`)*
+  - `project screenshots/09-character-node-sheet.jpg` — *Node detail sheet (`Sherlock Holmes`)*
+  - `project screenshots/10-character-edge-sheet.png` — *Edge detail sheet (`John Watson ↔ Sherlock Holmes`)*
+  - `project screenshots/05-relationship-question-mrs-hudson.jpg` — *Grounded relationship answer (`Mrs. Hudson` & `Sherlock Holmes`)*
 
 ---
 
-## Slide 9 — Individual Contributions & Supporting Files
+## Slide 11 — Feature Deep Dive 3: Multilingual Scaffolding & Playhead-Aware Notebook
 
-**Checklist Requirement:** Individual contributions and links to supporting files.
-
-### Slide Content
-- **Team Contributions Summary:**
-  - `[TEAM INPUT NEEDED: Fill in each member's name, role, specific technical/design work, and deliverables produced (matching Team_Contributions.pdf)]`
-
-| Team Member | Role / Focus Area | Specific Contributions & Deliverables |
-|---|---|---|
-| `[Member 1]` | `[e.g., Flutter App & Audio Playback]` | `[TODO]` |
-| `[Member 2]` | `[e.g., Answer Service, RAG & Grounding]` | `[TODO]` |
-| `[Member 3]` | `[e.g., Wake-Word, Speech & Android Bridge]` | `[TODO]` |
-| `[Member 4]` | `[e.g., Design Thinking, UI/UX & Testing]` | `[TODO]` |
-
-- **Links to Supporting Submission Files (per `project-checklist.md` §3–4):**
-  - **Report:** `LoreFlow_DTI_Report.pdf`
-  - **Source Code & Setup:** `Source_Code/` (includes `README.md`, `LOREFLOW_IMPLEMENTATION_PLAN.md`, `PRODUCT.md`, `DESIGN.md`, `app/`, `service/`, `content/`)
-  - **Screenshots & Demo:** `Screenshots_and_Demo/` (23 Light/Night screenshots + demo video)
-  - **Brainstorming & Mind Maps:** `Brainstorming_and_Mind_Maps/` `[TEAM INPUT NEEDED: Add Drive/file link]`
-  - **Design Files & Wireframes:** `Design_Files_and_Links/` `[TEAM INPUT NEEDED: Add Figma/Canva viewing link]`
-  - **Team Contributions:** `Team_Contributions.pdf`
-
-### Visuals & Layout
-- Clean two-part layout: Contributions table on top, Supporting Files directory/link cards at the bottom.
+- **What It Does:**
+  - **Multilingual "Code-Switch" Scaffolding (20+ Languages):** Ask *"Relationship between James Watson and Sherlock Holmes in Bengali"* or set a default **Help response language** (Hindi, Bengali, Spanish, French, German, Tamil, Japanese, etc.). Answers are generated and cross-lingually verified against exact English `verbatim` quotes, then spoken in the matching Android `TextToSpeech` locale voice.
+  - **Playhead-Aware Notebook:** Save answers, recaps, unanswered questions, or personal *Theory* notes; entries from later positions stay hidden behind an aggregate count after a rewind.
+- **User Empathy Angle:**
+  - *Inclusion for non-native listeners & language learners:* Enjoy English literature while getting instant native-language clarity for hard idioms or relationships—without breaking immersion or trusting ungrounded translations.
+- **Screenshots:**
+  - `project screenshots/06-multilingual-answer-hindi.jpg` — *Grounded Hindi response with English citation*
+  - `project screenshots/07-multilingual-answer-bengali.jpg` — *Grounded Bengali response with English citation*
 
 ---
 
-## Slide 10 (Optional) — Brainstorming & Mind-Mapping Evidence
+## Slide 12 — Test: User Feedback, Iterations & Honest Limitations
 
-**Checklist Requirement:** Use slide 10 if needed to show brainstorming or mind-mapping evidence at a readable size. Upload the full originals separately.
-
-### Slide Content
-- **Purpose:** Dedicated full-slide canvas so evaluators can read the team's mind map, affinity clusters, and raw ideation notes without shrinking them onto Slide 4.
-- **Included Evidence:**
-  - `[TEAM INPUT NEEDED: High-resolution Mind Map image]`
-  - `[TEAM INPUT NEEDED: Affinity diagram / brainstorming board snapshot]`
-- **Caption:** *Full-resolution originals uploaded separately in `Brainstorming_and_Mind_Maps/`.*
+- **User Testing Feedback & Direct Iterations:**
+  1. **Wake-word misses during speaker playback** (*"It misses when the book is playing out loud"*) $\rightarrow$ Replaced Sherpa-ONNX `"Hey Bramble"` (30–40% recall) with **openWakeWord (`"Hey Jarvis"`)** + `AcousticEchoCanceler` / `NoiseSuppressor` + `WAKE_THRESHOLD = 0.35f`.
+  2. **Broad overview questions returning no answer** (*"I asked to list all characters and it couldn't answer"*) $\rightarrow$ Added **adaptive context-window sizing** (`6,000` vs. `12,000` chars across 14 story-wide windows).
+  3. **Character graph clutter & missed spoken honorifics** (*"Nodes overlap on screen, and 'Mrs Hudson' wasn't found"*) $\rightarrow$ Added viewport auto-fitting, collision-free spacing, staggered edge labels, honorific normalization (`Mrs Hudson` $\rightarrow$ `Mrs. Hudson`), and `RELATIONSHIP_TASK`.
+  4. **Language barrier for non-native listeners** (*"Can it answer and speak in Hindi, and other languages too?"*) $\rightarrow$ Built **multi-language scaffolding** (`response_language` across 20+ languages) with dynamic Android `TextToSpeech` locale voices.
+  5. **Cloud API overload errors** (*"Story help is busy or unavailable"*) $\rightarrow$ Added **3-tier Gemini fallback** (`3.5 → 3.1 → 2.5 Flash-Lite`) on HTTP `503`.
+- **Automated Verification & Honest Limitations:**
+  - **116 passing automated tests** (**64 Python** + **52 Flutter**) + `flutter analyze --fatal-infos` clean.
+  - *Limitations:* openWakeWord uses pretrained `"Hey Jarvis"` (custom `"Hey Bramble"` requires ~20–30 min ONNX training); non-English TTS depends on installed Android locale voices.
 
 ---
 
-## Pre-Submission Checklist for Presentation Authors
+## Slide 13 — Working Demonstration & Final Outcome
 
-- [ ] Replace all `[TEAM INPUT NEEDED: ...]` placeholders with verified team details.
-- [ ] Export/build `LoreFlow_DTI_Presentation.pptx` with **9 or 10 slides max**.
-- [ ] Verify every screenshot path from `project screenshots/` renders crisply in PowerPoint/Keynote/Google Slides.
-- [ ] Verify all external links (Figma, Canva, Demo Video, Google Drive folder) have evaluator view access.
-- [ ] Confirm `Team_Contributions.pdf` matches Slide 9 and `LoreFlow_DTI_Report.pdf` matches Slides 2–8.
+- **How the Demo Runs:**
+  - **Offline Mode:** Library, playback, played-range persistence, Notebook, and the **Characters** visual graph work 100% offline.
+  - **Connected AI Mode (`.\scripts\demo.ps1` / `make demo`):** Starts Kokoro (`127.0.0.1:8002`), FastAPI (`127.0.0.1:8000` with Gemini fallback chain), forwards ADB ports, and launches on the USB-connected Android phone.
+- **Live Walkthrough Summary:**
+  1. Open *The Blue Carbuncle* (`01-library.jpg`, `03-player.jpg`) $\rightarrow$ say **"Hey Jarvis"**.
+  2. Ask a broad question (*"all the characters"*, `04-broad-characters-question.jpg`) & a relationship question (*"Mrs Hudson and Sherlock Holmes"*, `05-relationship-question-mrs-hudson.jpg`).
+  3. Ask in Hindi/Bengali (`06-multilingual-answer-hindi.jpg`, `07-multilingual-answer-bengali.jpg`) and hear native locale speech.
+  4. Open **Characters** (`08-character-graph.png`) $\rightarrow$ tap an edge (`10-character-edge-sheet.png`) $\rightarrow$ ask about the connection.
+- **Final Outcome:** A working, end-to-end Android audiobook companion with **116 passing automated tests** (`64` Python + `52` Flutter) and **10 curated device screenshots**.
+
+---
+
+## Slide 14 — Group 5: Team & Individual Contributions
+
+| Roll No. | Team Member | Track / Role | Specific Contributions |
+| :--- | :--- | :--- | :--- |
+| `IIT2024212` | **Lakshya Gupta** | AI · TTS & Voice | Benchmarked local TTS; integrated Kokoro-82M (`bm_george`, 24 kHz), lead-in cue, and dynamic multi-language Android `TextToSpeech` locale routing (English + 20+ languages including Hindi & Bengali). |
+| `IIT2024210` | **Harsh Verma** | AI · Wake Word & STT | Migrated wake detection from Sherpa-ONNX to **openWakeWord** (`hey_jarvis_v0.1.onnx` via `onnxruntime-android:1.20.0`), `AcousticEchoCanceler` + `NoiseSuppressor`, `WAKE_THRESHOLD = 0.35f`, 16 kHz `AudioRecord` → Android STT. |
+| `IIT2024194` | **Vinay Mohan Vinod** | AI · RAG & Verification | BM25 + BGE RRF retrieval with **adaptive context-window sizing** (`6,000` vs. `12,000` chars across 14 story-wide windows), Gemini (`3.5 → 3.1 → 2.5 Flash-Lite` fallback) & Ollama prompting, cross-lingual & relationship (`RELATIONSHIP_TASK`) verification. |
+| `IIT2024167` | **Divyansh Gupta** | Frontend · Player & State | Flutter state machine, multi-chapter player, seek handling, request guards against stale callbacks, and `graph_entities` / `response_language` session wiring. |
+| `IIT2024188` | **Fatima Hussain** | Frontend · UX & Design | Co-led 37 campus interviews; Warm Alabaster / Charcoal system + Literata; Library, Player, Settings (including **Help response language**), and **Character Graph** UI (`InteractiveViewer` auto-fit + collision-free layout). |
+| `IIT2024159` | **Sanchita Anil Agte** | Frontend · Notebook & Voice UI | Playhead-aware notebook, Theory composer, citation cards, voice/typed fallback with no-answer states, and interactive Character Graph node/edge bottom sheets. |
+| `IIT2024207` | **Mangesh Agrawal** | Backend · API | Stateless `POST /v1/help` & `GET /v1/graph/{book_id}/{package_version}`, 422/409/503/504 validation, single-slot lock, 20s deadline, privacy-safe logs. |
+| `IIT2024208` | **Javvadi Jagannadha Suri** | Backend · Horizon Engine | Millisecond `cutoff_ms` engine, deictic boost in a 90s window, `manifest_fingerprint` isolation, and temporal **Character Graph** (`service/graph.py` BFS lineage + honorific normalization). |
+| `IIT2024109` | **Yuvraj Kumawat** | Backend · Content Pipeline | Deterministic build/export CLI (cross-platform Windows/POSIX), LibriVox–Gutenberg alignment, BGE matrices, catalog manifests, and temporal graph extraction (`scripts/build-graphs.py`). |
+| `IIT2024112` | **Hemant Gaurav** | Backend · SQLite & Progress | App-private schema, atomic played-range writes, playhead-gated queries, edition-isolated recovery, and `response_language` preference persistence. |
+| `IIT2024204` | **Akshay Kumar Bandhu** | Backend · QA & Bridge | **116-test suite (64 Python + 52 Flutter)**, GitHub Actions CI, Kotlin↔Flutter bridge, Windows single-script launcher (`scripts/demo.ps1`), latency benchmarks. |
+
+- **Deliverables (`project-checklist.md`):** `LoreFlow_DTI_Presentation.pptx` · `LoreFlow_DTI_Report.pdf` · `Source_Code/` · `Screenshots_and_Demo/` (`10` screenshots) · `Team_Contributions.pdf`
