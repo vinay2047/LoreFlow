@@ -162,3 +162,25 @@ class RetrievalTest(unittest.TestCase):
         self.assertEqual(all_story, tuple(sorted(all_story, key=lambda p: p.start_ms)))
         self.assertEqual(self.select(rows, vectors, 5000, mode="recap_story"), tuple(rows[:5]))
         self.assertEqual(self.select(rows, vectors, 70_000, mode="recap_recent"), tuple(rows[-30:]))
+
+    def test_broad_question_samples_across_eligible_story_and_respects_cutoff(self):
+        from service.retrieval import is_broad_question
+
+        self.assertTrue(is_broad_question("Can you please list all the characters in the story?"))
+        self.assertTrue(is_broad_question("Who are the main characters so far?"))
+        self.assertFalse(is_broad_question("Who is Peterson?"))
+        self.assertFalse(is_broad_question("What does apprehensive mean?"))
+
+        rows = [passage(i, f"Sentence {i} " + ("x" * 180)) for i in range(60)]
+        vectors = [[0, 1]] * len(rows)
+        selected = self.select(
+            rows,
+            vectors,
+            50_000,
+            "Can you please list all the characters in the story?",
+        )
+        self.assertTrue(all(p.end_ms <= 50_000 for p in selected))
+        self.assertTrue(any(p in selected for p in rows[:10]))
+        self.assertTrue(any(p in selected for p in rows[20:35]))
+        self.assertTrue(any(p in selected for p in rows[45:50]))
+        self.assertEqual(selected, tuple(sorted(selected, key=lambda p: p.start_ms)))
