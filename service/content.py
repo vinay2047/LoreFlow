@@ -1,17 +1,23 @@
 """Build and load matching phone and service packages from reviewed alignment."""
 
 import argparse
-import fcntl
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 import numpy as np
 
@@ -255,11 +261,27 @@ def _prepare_book(
     return entry
 
 
+@contextmanager
+def _exclusive_lock(path: Path):
+    """Acquire an advisory exclusive lock on a build lock file."""
+    with path.open("a+") as lock:
+        if os.name == "nt":
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+
 def build_library(descriptors, output: Path, revision: str, encode, probe=measure_audio):
     """Publish the catalog last, after both targets for every book are validated."""
     output.mkdir(parents=True, exist_ok=True)
-    with (output / ".build.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _exclusive_lock(output / ".build.lock"):
         _build_locked(descriptors, output, revision, encode, probe)
 
 
