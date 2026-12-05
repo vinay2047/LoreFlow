@@ -165,10 +165,12 @@ final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
   Future<bool> speak(
     String playerSession,
     String utteranceId,
-    String text,
-  ) async {
+    String text, {
+    String language = 'en',
+  }) async {
     Uint8List? audio;
-    if (_kokoroEndpoint case final endpoint?) {
+    if (language == 'en' && _kokoroEndpoint != null) {
+      final endpoint = _kokoroEndpoint;
       _pendingVoice?.close(force: true);
       final client = HttpClient()
         ..connectionTimeout = const Duration(milliseconds: 350)
@@ -194,6 +196,7 @@ final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
           'sessionId': playerSession,
           'utteranceId': utteranceId,
           'text': text,
+          if (language != 'en') 'language': language,
           if (audio != null) 'waveform': audio,
         }) ??
         false;

@@ -366,6 +366,34 @@ final class LocalData implements ProgressStorage {
 
   void setNightMode(bool value) => _writePreference('night_mode', value);
 
+  static const supportedResponseLanguages = <({String code, String label})>[
+    (code: 'en', label: 'English (default)'),
+    (code: 'hi', label: 'Hindi (हिन्दी)'),
+    (code: 'es', label: 'Spanish (Español)'),
+    (code: 'fr', label: 'French (Français)'),
+    (code: 'de', label: 'German (Deutsch)'),
+    (code: 'ta', label: 'Tamil (தமிழ்)'),
+    (code: 'bn', label: 'Bengali (বাংলা)'),
+    (code: 'ja', label: 'Japanese (日本語)'),
+  ];
+
+  String get preferredLanguage {
+    final row = _db.select('SELECT value FROM preference WHERE setting = ?', [
+      'response_language',
+    ]).firstOrNull;
+    final index = row == null ? 0 : row['value'] as int;
+    if (index < 0 || index >= supportedResponseLanguages.length) return 'en';
+    return supportedResponseLanguages[index].code;
+  }
+
+  void setPreferredLanguage(String code) {
+    final index = supportedResponseLanguages.indexWhere((l) => l.code == code);
+    _db.execute(
+      'INSERT OR REPLACE INTO preference (setting, value) VALUES (?, ?)',
+      ['response_language', index < 0 ? 0 : index],
+    );
+  }
+
   bool? _readPreference(String setting) {
     final row = _db.select('SELECT value FROM preference WHERE setting = ?', [
       setting,
