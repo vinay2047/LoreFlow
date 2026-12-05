@@ -132,3 +132,25 @@ class HelpContractTest(unittest.TestCase):
                 resolve_quotations(self.evidence(), quotations)
         with self.assertRaises(ValueError):
             resolve_quotations((self.first,), (Quotation("p2", self.last.text),))
+
+    def test_response_language_detection_and_validation(self):
+        from service.help_contract import detect_response_language
+
+        self.assertEqual(detect_response_language("What does carbuncle mean? Answer in Hindi"), "hi")
+        self.assertEqual(detect_response_language("Explain this in Spanish"), "es")
+        self.assertEqual(detect_response_language("हिंदी में बताओ"), "hi")
+        self.assertIsNone(detect_response_language("Who is Peterson?"))
+
+        req = parse_help_request(
+            self.body | {"question": "What does carbuncle mean in Hindi?"},
+            self.packages,
+        )
+        self.assertEqual(req.response_language, "hi")
+
+        explicit = parse_help_request(
+            self.body | {"question": "Who is Peterson?", "response_language": "fr"},
+            self.packages,
+        )
+        self.assertEqual(explicit.response_language, "fr")
+
+        self.assert_status(self.body | {"response_language": "klingon"}, 422)
