@@ -1,6 +1,48 @@
 # LoreFlow
 
-LoreFlow is an Android audiobook player with offline playback, a local notebook, and on-demand story help. Ask by voice or text, or request a recap. The development build sends text to a local answer service and cites only complete passages reached in the current edition.
+**An offline-first Android audiobook companion that respects your place in the story.**
+
+LoreFlow plays audiobooks offline and lets listeners recover missed context—unfamiliar words, character relationships, or recent plot events—by voice or text without leaving the player or encountering future-chapter spoilers. Every answer, recap, character graph edge, and notebook entry is strictly gated by the listener's current playhead (`cutoff_ms`) and cites only complete passages already heard.
+
+---
+
+## Key Features
+
+- **Zero-Spoiler Knowledge Horizon (`cutoff_ms`):** Retrieval, recaps, character graphs, and notebook visibility all stop at the current playhead. Rewinding hides later facts until playback reaches them again.
+- **Hands-Free Voice & Typed Ask (*"Hey Jarvis"*):** Opt-in on-device wake detection via **openWakeWord** (`onnxruntime-android` + `AcousticEchoCanceler` / `NoiseSuppressor`) paired with Android on-device `SpeechRecognizer` and a reliable typed fallback.
+- **Adaptive Context-Window Retrieval:** Hybrid **BM25 + `BAAI/bge-small-en-v1.5`** retrieval with Reciprocal Rank Fusion automatically switches between focused local context (`6,000` chars) for specific questions and 14-window story-wide sampling (`12,000` chars) for broad queries like *"list all the characters"*.
+- **Dynamic Temporal Character Graph:** Interactive offline **Characters** view showing only nodes, aliases, and relationships reached at the current playhead. Tap any node or edge (e.g. `John Watson ↔ Sherlock Holmes`) to inspect its verbatim citation or ask *"Where did they meet?"* / *"How are they connected?"*, with honorific-tolerant matching (`Mrs Hudson` → `Mrs. Hudson`).
+- **Multilingual "Code-Switch" Scaffolding:** Ask in-line (*"What does carbuncle mean in Hindi?"*, *"Explain in Spanish"*) or set a default **Help response language** in **Listening settings**. Answers are generated and cross-lingually verified in 20+ languages while keeping `verbatim` citations in English, spoken via **Kokoro TTS** (`bm_george`) for English and dynamic Android `TextToSpeech` locale voices for other languages.
+- **Spoiler-Free Recaps & Playhead-Aware Notebook:** *Last minute* and *Story so far* recaps, plus a local SQLite Notebook for saved answers, recaps, unanswered questions, and personal *Theory* notes.
+
+---
+
+## Screenshots
+
+| Library & Settings | Player & Broad Q&A |
+| :---: | :---: |
+| ![Library](project%20screenshots/01-library.jpg)<br>*Library (`01-library.jpg`)* | ![Player](project%20screenshots/03-player.jpg)<br>*Player (`03-player.jpg`)* |
+| ![Listening Settings](project%20screenshots/02-listening-settings.png)<br>*Listening Settings (`02-listening-settings.png`)* | ![Broad Characters Q&A](project%20screenshots/04-broad-characters-question.jpg)<br>*Broad Story-Wide Q&A (`04-broad-characters-question.jpg`)* |
+
+| Relationship & Multilingual Q&A | Temporal Character Graph |
+| :---: | :---: |
+| ![Relationship Q&A](project%20screenshots/05-relationship-question-mrs-hudson.jpg)<br>*Relationship Q&A (`05-relationship-question-mrs-hudson.jpg`)* | ![Character Graph](project%20screenshots/08-character-graph.png)<br>*Character Graph (`08-character-graph.png`)* |
+| ![Hindi Answer](project%20screenshots/06-multilingual-answer-hindi.jpg)<br>*Hindi Scaffolding (`06-multilingual-answer-hindi.jpg`)* | ![Node Sheet](project%20screenshots/09-character-node-sheet.jpg)<br>*Node Sheet (`09-character-node-sheet.jpg`)* |
+| ![Bengali Answer](project%20screenshots/07-multilingual-answer-bengali.jpg)<br>*Bengali Scaffolding (`07-multilingual-answer-bengali.jpg`)* | ![Edge Sheet](project%20screenshots/10-character-edge-sheet.png)<br>*Edge Detail & Quick-Ask (`10-character-edge-sheet.png`)* |
+
+---
+
+## Architecture & Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| **Mobile App** | Flutter (`Dart`), Material 3 (Light & Night themes), `sqlite3` local progress & notebook storage |
+| **Android Audio & Speech** | Kotlin, Media3 ExoPlayer & MediaSession, `openWakeWord` (`onnxruntime-android:1.20.0` + AEC/NS), Android `SpeechRecognizer`, Android `TextToSpeech` |
+| **Answer Service** | Python 3.14, FastAPI, `BAAI/bge-small-en-v1.5` + BM25 (RRF), pure-Python BFS temporal graph (`service/graph.py`) |
+| **LLM & TTS** | Gemini (`3.5-flash-lite` → `3.1-flash-lite` → `2.5-flash-lite` 503 fallback) or local Ollama (`qwen3.5:9b-q4_K_M`), Kokoro ONNX (`bm_george`) |
+| **Tests** | **116 passing automated tests** (`64` Python `unittest` + `52` Flutter `flutter test`) |
+
+---
 
 ## Scripted setup and demo
 
@@ -14,6 +56,12 @@ make setup
 
 # Every demo run: Kokoro, FastAPI, and Flutter on a USB-connected Android device.
 make demo
+```
+
+On Windows PowerShell, run the equivalent single-script launcher:
+
+```powershell
+.\scripts\demo.ps1
 ```
 
 `make backend` runs only FastAPI. For local Qwen, run `make setup MODEL=qwen`
@@ -100,7 +148,7 @@ export LOREFLOW_OLLAMA_DIGEST=56671c2ab9385f9cfcb404638e32cd62d88e3501d448222083
 .venv/bin/python -m service
 ```
 
-The demo editions use reviewed recap points from `content/recaps`. Each file matches a specific manifest fingerprint and cites the aligned transcript passages. Ask and Recap use the current playhead, including after a seek. Editions and positions without a matching reviewed point use the generated recap flow.
+The demo editions use reviewed recap points from `content/recaps` and temporal character relationship graphs from `content/graphs` (built with `scripts/build-graphs.py` and bundled offline in `app/assets/graphs/`). Each file matches a specific manifest fingerprint and cites the aligned transcript passages. Ask, Recap, and the **Characters** graph screen use the current playhead, including after a seek—hiding unreached characters, later aliases, and future relationships. Editions and positions without a matching reviewed point use the generated recap flow.
 
 Start Kokoro in a second terminal for spoken answers and recaps. The voice worker runs locally in its own Python 3.12 environment. It uses the George preset and leaves the audiobook recordings and citation timestamps intact. [Kokoro ONNX model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0)
 
@@ -135,42 +183,25 @@ flutter run -d <emulator-id>
 
 The emulator connects to the laptop's answer service at `http://10.0.2.2:8000` and its Kokoro worker at `http://10.0.2.2:8002`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. Kokoro reads checked responses from typed or spoken questions. If Kokoro is unavailable or takes more than five seconds to return audio, the app tries the installed offline Android voice. For optional microphone input, enable host microphone input in the emulator's Extended Controls and check that the device has on-device English recognition. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
 
-### Enable “Hey Bramble” in the Android demo
+### Enable “Hey Jarvis” in the Android demo
 
-Android uses Sherpa-ONNX 2.0.3 and the English GigaSpeech Zipformer 3.3M int8 model to detect “Hey Bramble” on-device. Android's on-device speech recognizer captures the request after wake detection. Wake detection setup uses a pretrained model and needs no account or API key. [Sherpa-ONNX release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3) · [English model and keyword setup](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html#sherpa-onnx-kws-zipformer-gigaspeech-3-3m-2024-01-01-english)
+Android uses [openWakeWord](https://github.com/dscripka/openWakeWord) (`v0.5.1`) via ONNX Runtime (`onnxruntime-android:1.20.0`) to detect “Hey Jarvis” on-device with `AcousticEchoCanceler` and `NoiseSuppressor` attached when supported. Android's on-device speech recognizer captures the request after wake detection. Wake detection setup uses pretrained open-source ONNX models and needs no account or API key.
 
-From the repository root, stage the four model files for the debug APK. The generated `keywords.txt` is checked in alongside the model's upstream README.
-
-```sh
-(
-  set -eu
-  download_dir=$(mktemp -d)
-  trap 'rm -rf "$download_dir"' EXIT
-  model=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
-  archive="$download_dir/$model.tar.bz2"
-  curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$model.tar.bz2" -o "$archive"
-  printf '%s  %s\n' f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a "$archive" |
-    shasum -a 256 -c -
-  tar -xjf "$archive" -C "$download_dir"
-  cp "$download_dir/$model/"*.int8.onnx "$download_dir/$model/tokens.txt" \
-    app/android/app/src/debug/assets/wake-model/
-)
-```
-
-To regenerate the keyword list, install `sherpa-onnx==2.0.3`, `click`, `sentencepiece`, and `pypinyin` in a Python environment. Run the following with `model_dir` set to the extracted model directory. The list also includes “Hey Brambles” as a competing keyword. LoreFlow opens Ask when Sherpa-ONNX reports “Hey Bramble.”
+From the repository root, stage the three ONNX model files for the debug APK into `app/android/app/src/debug/assets/openwakeword/`:
 
 ```sh
-printf '%s\n' 'HEY BRAMBLE' 'HEY BRAMBLES' > keywords_raw.txt
-sherpa-onnx-cli text2token --tokens "$model_dir/tokens.txt" --tokens-type bpe \
-  --bpe-model "$model_dir/bpe.model" keywords_raw.txt \
-  app/android/app/src/debug/assets/wake-model/keywords.txt
+mkdir -p app/android/app/src/debug/assets/openwakeword
+for asset in melspectrogram.onnx embedding_model.onnx hey_jarvis_v0.1.onnx; do
+  curl -fL "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/$asset" \
+    -o "app/android/app/src/debug/assets/openwakeword/$asset"
+done
 ```
 
-Rebuild and run on Android 12 or newer with on-device English speech recognition. Open **Listening settings** from the library, enable **Active Listening**, allow microphone access, and start narration. When the player shows **Listening for “Hey Bramble”**, say “Hey Bramble” and wait for **Listening…**. Then ask a question or, with the Gemini backend, say “What just happened?” for **Last minute** or “Catch me up from the start” for **Story so far**. “Give me a recap” defaults to **Last minute**. Both recap options stop at the playhead where narration paused. If microphone access was denied, you can grant it in Android’s app permissions. If the build lacks the model or the device cannot run wake detection, the player displays **Voice activation unavailable**. Tap **Ask** to speak or type. [Hands-free acceptance cases](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases)
+Rebuild and run on Android 12 or newer with on-device English speech recognition. Open **Listening settings** from the library, enable **Active Listening**, allow microphone access, and start narration. When the player shows **Listening for “Hey Jarvis”**, say “Hey Jarvis” at a natural pace and wait for **Listening…**. Then ask a question or, with the Gemini backend, say “What just happened?” for **Last minute** or “Catch me up from the start” for **Story so far**. “Give me a recap” defaults to **Last minute**. Both recap options stop at the playhead where narration paused. If microphone access was denied, you can grant it in Android’s app permissions. If the build lacks the model or the device cannot run wake detection, the player displays **Voice activation unavailable**. Tap **Ask** to speak or type. [Hands-free acceptance cases](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases)
 
-With the Gemini backend, say “Who was Peterson? Save the answer” to ask and save in one request. “Bookmark that answer” saves the previous answer or recap in the current player. Say “Rewind 10 seconds” or “Skip ahead 30 seconds” to move from the paused playhead. Rewind and fast forward default to 10 seconds when you omit the duration.
+With the Gemini backend, say “Who was Peterson? Save the answer” to ask and save in one request. “Bookmark that answer” saves the previous answer or recap in the current player. Say “Rewind 10 seconds” or “Skip ahead 30 seconds” to move from the paused playhead. Rewind and fast forward default to 10 seconds when you omit the duration. To get an answer or definition in another language, either ask in-line (for example, “What does carbuncle mean in Hindi?” or “Explain this in Spanish”) or set **Help response language** in **Listening settings**; English answers use Kokoro (`bm_george`) with Android TTS fallback, while non-English answers use the matching installed Android `TextToSpeech` voice.
 
-For the full demo on a USB-connected phone, run the laptop services above, then forward the two loopback ports and launch the debug app with USB mode enabled. Wake detection and question capture also work with the ports disconnected.
+For the full demo on a USB-connected phone, run the laptop services above, then forward the two loopback ports and launch the debug app with USB mode enabled (or run `.\scripts\demo.ps1` on Windows). Wake detection and question capture also work with the ports disconnected.
 
 ```sh
 adb -s <phone-id> reverse tcp:8000 tcp:8000
@@ -178,8 +209,6 @@ adb -s <phone-id> reverse tcp:8002 tcp:8002
 cd app
 flutter run -d <phone-id> --dart-define=LOREFLOW_USB_DEMO=true
 ```
-
-The model archive identifies its license as Apache 2.0. The APK includes the upstream model README when using these debug assets and carries the Apache 2.0 license text with the Sherpa-ONNX library. [Upstream model licensing discussion](https://github.com/k2-fsa/sherpa-onnx/issues/3802)
 
 ## Run the checks
 
@@ -228,10 +257,7 @@ Run the same benchmark against each backend, sequentially:
 .venv/bin/python scripts/benchmark-questions.py --url http://127.0.0.1:8001 --runs 1 --interval 10
 ```
 
-The Gemini backend uses Gemini 3.5 Flash-Lite for both answer generation and
-verification. It sends benchmark questions and selected transcript excerpts
-to Google's API. Retrieval and citation checks still run locally. Compare the
-per-question answers and failures alongside the p95 latencies.
+The Gemini backend uses Gemini 3.5 Flash-Lite (`LOREFLOW_GEMINI_MODEL`) for both answer generation and verification, with automatic HTTP 503 fallback through `gemini-3.1-flash-lite` and `gemini-2.5-flash-lite` (configurable via `LOREFLOW_GEMINI_FALLBACK_MODELS`). It sends benchmark questions and selected transcript excerpts to Google's API. Retrieval and citation checks still run locally. Compare the per-question answers and failures alongside the p95 latencies.
 
 The pause between requests stays outside the measured latency. Adjust it for
 your project's [Gemini rate limits](https://aistudio.google.com/rate-limit).
