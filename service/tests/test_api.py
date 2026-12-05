@@ -396,6 +396,83 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(reply.status_code, 503)
                 self.assertEqual(len(attempts), expected_attempts)
 
+    async def test_gemini_falls_back_to_secondary_model_on_503(self):
+        urls = []
+
+        def generate(request):
+            urls.append(str(request.url))
+            if GEMINI_MODEL in str(request.url):
+                return httpx.Response(503)
+            text = json.dumps(proposal()) if len(urls) == 3 else '{"supported":[true]}'
+            return httpx.Response(200, json={
+                "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}],
+            })
+
+        async with httpx.AsyncClient(
+            base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(generate),
+        ) as remote:
+            self.service.model = Gemini(remote, fallback_model="gemini-2.5-flash-lite")
+            async with self.client() as client:
+                with patch("service.gemini.RETRY_DELAY_SECONDS", 0):
+                    reply = await client.post("/v1/help", json=BODY)
+
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()["outcome"], "answer")
+        self.assertEqual(
+            urls,
+            [
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/gemini-2.5-flash-lite:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/gemini-2.5-flash-lite:generateContent",
+            ],
+        )
+
+    async def test_gemini_falls_back_through_ordered_model_chain_on_503(self):
+        urls = []
+        thinking_configs = []
+
+        def generate(request):
+            urls.append(str(request.url))
+            payload = json.loads(request.content)
+            thinking_configs.append("thinkingConfig" in payload["generationConfig"])
+            if not str(request.url).endswith("gemini-2.5-flash-lite:generateContent"):
+                return httpx.Response(503)
+            text = json.dumps(proposal()) if len(urls) == 4 else '{"supported":[true]}'
+            return httpx.Response(200, json={
+                "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}],
+            })
+
+        async with httpx.AsyncClient(
+            base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(generate),
+        ) as remote:
+            self.service.model = Gemini(
+                remote,
+                fallback_models=("gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
+            )
+            async with self.client() as client:
+                with patch("service.gemini.RETRY_DELAY_SECONDS", 0):
+                    reply = await client.post("/v1/help", json=BODY)
+
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()["outcome"], "answer")
+        self.assertEqual(
+            urls,
+            [
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/gemini-3.1-flash-lite:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/gemini-2.5-flash-lite:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/gemini-3.1-flash-lite:generateContent",
+                f"{GEMINI_BASE_URL}/v1beta/models/gemini-2.5-flash-lite:generateContent",
+            ],
+        )
+        self.assertEqual(thinking_configs, [True, True, True, False, True, True, True, False])
+
     async def test_unsupported_contradictory_and_malformed_results_stay_neutral(self):
         async with self.client() as client:
             for content, verdict, expected_calls in (
