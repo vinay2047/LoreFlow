@@ -13,4 +13,21 @@ void main() {
 
     expect(transport.endpoint, isNull);
   });
+
+  test('HelpInput includes response_language when specified', () {
+    const identity = (
+      requestId: 'r1',
+      bookId: 'b1',
+      packageVersion: 'v1',
+      manifestFingerprint: 'fp1',
+      cutoffMs: 1000,
+    );
+    final payload = const HelpInput(
+      identity,
+      HelpMode.question,
+      question: 'Who is Peterson?',
+      responseLanguage: 'hi',
+    ).toJson();
+    expect(payload['response_language'], 'hi');
+  });
 }
