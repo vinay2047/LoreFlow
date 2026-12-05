@@ -81,11 +81,6 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
     private fun configureVoice(status: Int) {
         val tts = engine ?: return
         if (status != TextToSpeech.SUCCESS) return
-        val voice = tts.voices.orEmpty().filter {
-            it.locale.language == Locale.ENGLISH.language && !it.isNetworkConnectionRequired &&
-                "notInstalled" !in it.features.orEmpty()
-        }.sortedWith(compareBy({ it.locale != Locale.US }, { -it.quality }, { it.name })).firstOrNull()
-        if (voice == null || tts.setVoice(voice) != TextToSpeech.SUCCESS) return
         tts.setAudioAttributes(audioAttributes)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String) {
@@ -107,6 +102,25 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
             }
         })
         ready = true
+    }
+
+    private fun selectVoice(tts: TextToSpeech, language: String): Boolean {
+        val target = language.lowercase(Locale.ROOT)
+        val preferredCountry = if (target == "en") "US" else if (target == "hi") "IN" else ""
+        val voice = tts.voices.orEmpty().filter {
+            it.locale.language.equals(target, ignoreCase = true) &&
+                "notInstalled" !in it.features.orEmpty()
+        }.sortedWith(
+            compareBy(
+                { it.isNetworkConnectionRequired },
+                { preferredCountry.isNotEmpty() && !it.locale.country.equals(preferredCountry, ignoreCase = true) },
+                { -it.quality },
+                { it.name },
+            ),
+        ).firstOrNull()
+        if (voice != null && tts.setVoice(voice) == TextToSpeech.SUCCESS) return true
+        val status = tts.setLanguage(Locale.forLanguageTag(target))
+        return status != TextToSpeech.LANG_MISSING_DATA && status != TextToSpeech.LANG_NOT_SUPPORTED
     }
 
     fun capture(onReady: () -> Unit, complete: (String?) -> Unit) {
@@ -177,7 +191,13 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
         complete?.invoke(text)
     }
 
-    fun speak(id: String, text: String, waveform: ByteArray?, complete: (Boolean) -> Unit) {
+    fun speak(
+        id: String,
+        text: String,
+        waveform: ByteArray?,
+        language: String = "en",
+        complete: (Boolean) -> Unit,
+    ) {
         if ((waveform == null && !ready) || !ensureFocus()) {
             complete(false)
             return
@@ -189,11 +209,14 @@ class OfflineSpeech(context: Context, private val onInterruption: () -> Unit) {
             finishSpeech(id, false)
             engine?.stop()
         }.also { handler.postDelayed(it, 30_000) }
-        if (waveform == null) speakOnDevice(id, text) else playCompanion(id, text, waveform)
+        if (waveform == null) speakOnDevice(id, text, language) else playCompanion(id, text, waveform)
     }
 
-    private fun speakOnDevice(id: String, text: String) {
-        if (!ready || engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+    private fun speakOnDevice(id: String, text: String, language: String = "en") {
+        val tts = engine
+        if (!ready || tts == null || !selectVoice(tts, language) ||
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS
+        ) {
             finishSpeech(id, false)
         }
     }
