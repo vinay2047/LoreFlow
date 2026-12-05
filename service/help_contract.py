@@ -13,6 +13,67 @@ MAX_SEEK_SECONDS = 86_400
 BOOK_SCOPE = re.compile(r"^(?:in|from|according to)\s+(.+)$", re.IGNORECASE)
 SCOPE_BOUNDARY = re.compile(r"[,;:]|\s+(?=(?:what|who|where|when|why|how|which)\b)", re.IGNORECASE)
 
+SUPPORTED_LANGUAGES: dict[str, str] = {
+    "en": "English",
+    "hi": "Hindi",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "bn": "Bengali",
+    "mr": "Marathi",
+    "gu": "Gujarati",
+    "kn": "Kannada",
+    "ml": "Malayalam",
+    "pa": "Punjabi",
+    "ur": "Urdu",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "zh": "Chinese",
+    "ar": "Arabic",
+    "ru": "Russian",
+}
+_LANGUAGE_ALIASES: dict[str, str] = {
+    **{name.casefold(): code for code, name in SUPPORTED_LANGUAGES.items()},
+    "हिन्दी": "hi",
+    "हिंदी": "hi",
+    "español": "es",
+    "français": "fr",
+    "deutsch": "de",
+    "தமிழ்": "ta",
+    "বাংলা": "bn",
+    "日本語": "ja",
+}
+_LANGUAGE_NAMES_PATTERN = "|".join(
+    sorted((re.escape(k) for k in _LANGUAGE_ALIASES), key=len, reverse=True)
+)
+_LANGUAGE_REQUEST = re.compile(
+    rf"(?:\b(?:in|into|to)\s+|(?:answer|explain|reply|translate|respond)\s+(?:in|to)\s+)"
+    rf"({_LANGUAGE_NAMES_PATTERN})\b"
+    rf"|\b({_LANGUAGE_NAMES_PATTERN})\s+(?:mein|me)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_response_language(question: str | None) -> str | None:
+    """Detect an explicit non-English target language requested in question text."""
+    if not question:
+        return None
+    if match := _LANGUAGE_REQUEST.search(question):
+        token = (match.group(1) or match.group(2) or "").casefold()
+        if code := _LANGUAGE_ALIASES.get(token):
+            return code
+    if re.search(r"[\u0900-\u097F]", question):
+        return "hi"
+    if re.search(r"[\u0B80-\u0BFF]", question):
+        return "ta"
+    if re.search(r"[\u0980-\u09FF]", question):
+        return "bn"
+    return None
+
 
 def book_title_key(title: str) -> str:
     name = " ".join(title.casefold().strip(" \t\"'‘’“”").replace("’", "'").split())
@@ -62,6 +123,8 @@ class HelpRequest:
     clarification: str | None
     package: ContentPackage
     voice: bool = False
+    graph_entities: tuple[str, ...] = ()
+    response_language: str = "en"
 
 
 def parse_help_request(
@@ -88,6 +151,13 @@ def parse_help_request(
         raise HelpRequestError(422, "Invalid voice request")
 
     question = clarification = None
+    graph_entities: tuple[str, ...] = ()
+    response_language = "en"
+    if "response_language" in body:
+        raw_lang = body["response_language"]
+        if not isinstance(raw_lang, str) or raw_lang.strip().lower() not in SUPPORTED_LANGUAGES:
+            raise HelpRequestError(422, "Invalid response_language")
+        response_language = raw_lang.strip().lower()
     if mode == QUESTION:
         question = body.get("question")
         if not isinstance(question, str):
@@ -103,7 +173,18 @@ def parse_help_request(
                 or len(clarification) > 120
             ):
                 raise HelpRequestError(422, "Invalid clarification")
-    elif "question" in body or "clarification" in body:
+        if "graph_entities" in body:
+            raw_entities = body["graph_entities"]
+            if (
+                not isinstance(raw_entities, list)
+                or not 1 <= len(raw_entities) <= 2
+                or not all(isinstance(e, str) and 1 <= len(e.strip()) <= 120 for e in raw_entities)
+            ):
+                raise HelpRequestError(422, "Invalid graph_entities")
+            graph_entities = tuple(e.strip() for e in raw_entities)
+        if response_language == "en":
+            response_language = detect_response_language(question) or "en"
+    elif "question" in body or "clarification" in body or "graph_entities" in body:
         raise HelpRequestError(422, "Unexpected question or clarification")
 
     package = packages.get((body["book_id"], body["package_version"]))
@@ -123,6 +204,8 @@ def parse_help_request(
         clarification=clarification,
         package=package,
         voice=voice,
+        graph_entities=graph_entities,
+        response_language=response_language,
     )
 
 
