@@ -29,6 +29,8 @@ final class HelpInput {
     this.question,
     this.clarification,
     this.voice = false,
+    this.graphEntities = const [],
+    this.responseLanguage,
   });
 
   final HelpRequestIdentity identity;
@@ -36,6 +38,8 @@ final class HelpInput {
   final String? question;
   final String? clarification;
   final bool voice;
+  final List<String> graphEntities;
+  final String? responseLanguage;
 
   Map<String, Object> toJson() => {
     'request_id': identity.requestId,
@@ -47,6 +51,8 @@ final class HelpInput {
     if (voice) 'voice': true,
     if (question case final question?) 'question': question,
     if (clarification case final clarification?) 'clarification': clarification,
+    if (graphEntities.isNotEmpty) 'graph_entities': graphEntities,
+    if (responseLanguage case final lang?) 'response_language': lang,
   };
 }
 
@@ -56,12 +62,14 @@ final class HelpResult {
     required this.text,
     this.sources = const [],
     this.options = const [],
+    this.responseLanguage = 'en',
   });
 
   final HelpOutcome outcome;
   final String text;
   final List<NoteSource> sources;
   final List<String> options;
+  final String responseLanguage;
 }
 
 final class HelpException implements Exception {
@@ -179,12 +187,15 @@ HelpResult checkedResult(Map<String, dynamic> answer, Book book, int cutoff) {
       endMs: passage.endMs,
     ));
   }
+  final responseLanguage =
+      (answer['response_language'] as String?)?.trim().toLowerCase() ?? 'en';
   switch (answer['outcome']) {
     case 'answer' when sources.isNotEmpty:
       return HelpResult(
         outcome: HelpOutcome.answer,
         text: text,
         sources: List.unmodifiable(sources),
+        responseLanguage: responseLanguage,
       );
     case 'insufficient_evidence' when sources.isEmpty:
       return const HelpResult(
