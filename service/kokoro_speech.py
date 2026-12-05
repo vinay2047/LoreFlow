@@ -3,6 +3,7 @@
 import argparse
 import io
 import json
+import signal
 import threading
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -122,6 +123,12 @@ def main():
 
     synthesize("Story help is ready.")
     with SpeechServer((HOST, PORT), synthesize) as server:
+        def stop(signum, frame):
+            # shutdown() must run outside the serve_forever() thread.
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
         print(f"Kokoro listening on http://{HOST}:{PORT}", flush=True)
         server.serve_forever()
 

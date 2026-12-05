@@ -68,6 +68,28 @@ void main() {
     },
   );
 
+  test('waits up to five seconds for a slow Kokoro response', () async {
+    const text = 'A three-sentence recap that is still being synthesized.';
+    final audio = Uint8List.fromList(List<int>.generate(48, (i) => i));
+    server.listen((request) async {
+      await request.drain<void>();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      request.response.headers.contentType = ContentType('audio', 'wav');
+      request.response.contentLength = audio.length;
+      request.response.add(audio);
+      await request.response.close();
+    });
+
+    expect(await speak(text), isTrue);
+    expect(calls.single.method, 'speak');
+    expect(calls.single.arguments, {
+      'sessionId': 'book-session',
+      'utteranceId': 'answer',
+      'text': text,
+      'waveform': audio,
+    });
+  });
+
   test('uses Android speech when the local worker is unavailable', () async {
     server.listen((request) async {
       request.response.statusCode = HttpStatus.serviceUnavailable;

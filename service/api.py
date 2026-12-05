@@ -22,6 +22,7 @@ from service.answers import (
     verify_fact, verify_verdict,
 )
 from service.content import Encoder, load_library
+from service.gemini import BASE_URL as GEMINI_BASE_URL, Gemini
 from service.help_contract import (
     QUESTION, HelpRequestError, book_title_key, parse_help_request, question_book_scopes,
 )
@@ -203,6 +204,34 @@ async def _read_body(request):
         raise HelpRequestError(422, "Invalid JSON") from None
 
 
+@asynccontextmanager
+async def configured_model():
+    provider = os.environ.get("LOREFLOW_MODEL_PROVIDER", "ollama")
+    if provider == "gemini":
+        key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if not key:
+            raise ValueError("GEMINI_API_KEY is required for the Gemini experiment")
+        async with httpx.AsyncClient(base_url=GEMINI_BASE_URL, headers={"x-goog-api-key": key},
+                                     trust_env=False) as client:
+            yield Gemini(client)
+        return
+    if provider != "ollama":
+        raise ValueError("LOREFLOW_MODEL_PROVIDER must be ollama or gemini")
+
+    model_name = os.environ.get("LOREFLOW_OLLAMA_MODEL", "qwen3:4b")
+    model_digest = os.environ["LOREFLOW_OLLAMA_DIGEST"]
+    if not re.fullmatch(r"[0-9a-f]{64}", model_digest):
+        raise ValueError("LOREFLOW_OLLAMA_DIGEST must be an exact model digest")
+    async with httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False) as client:
+        model = Ollama(client, model_name, model_digest)
+        try:
+            await model.check(2)
+            await model.preload(15)
+        except (ModelUnavailable, TimeoutError):
+            LOG.info("Local model preload unavailable")
+        yield model
+
+
 def create_app(service=None):
     @asynccontextmanager
     async def lifespan(app):
@@ -215,12 +244,8 @@ def create_app(service=None):
         default_recaps = Path(__file__).resolve().parent.parent / "content" / "recaps"
         reviewed_recaps = load_reviewed_recaps(Path(os.environ.get("LOREFLOW_RECAP_ROOT", default_recaps)), library)
         encoder = Encoder(revision, local_files_only=True)
-        model_name = os.environ.get("LOREFLOW_OLLAMA_MODEL", "qwen3:4b")
-        model_digest = os.environ["LOREFLOW_OLLAMA_DIGEST"]
-        if not re.fullmatch(r"[0-9a-f]{64}", model_digest):
-            raise ValueError("LOREFLOW_OLLAMA_DIGEST must be an exact model digest")
-        async with httpx.AsyncClient(base_url="http://127.0.0.1:11434", trust_env=False) as client:
-            app.state.help_service = HelpService(library, encoder.query, Ollama(client, model_name, model_digest),
+        async with configured_model() as model:
+            app.state.help_service = HelpService(library, encoder.query, model,
                                                  reviewed_recaps=reviewed_recaps)
             yield
 

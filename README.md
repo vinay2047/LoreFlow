@@ -2,6 +2,57 @@
 
 LoreFlow is an Android audiobook player with offline playback, a local notebook, and on-demand story help. Ask by voice or text, or request a recap. The development build sends text to a local answer service and cites only complete passages reached in the current edition.
 
+## Scripted setup and demo
+
+The Makefile uses Gemini 3.5 Flash-Lite by default. Set `GEMINI_API_KEY` in
+your shell or git-ignored `.env` and run these commands from the repository root.
+
+```sh
+# One-time: Python deps, audiobook media, content packages, BGE vectors,
+# Kokoro model, wake-word model, and debug APK.
+make setup
+
+# Every demo run: Kokoro, FastAPI, Android emulator, and Flutter.
+make demo
+```
+
+`make backend` runs only FastAPI. For local Qwen, run `make setup MODEL=qwen`
+once, then use `make demo MODEL=qwen` or `make backend MODEL=qwen`. The
+backend-only Qwen command expects Ollama to be running.
+
+The demo waits for Kokoro on `127.0.0.1:8002`, starts FastAPI on
+`127.0.0.1:8000`, launches the AVD named by `LOREFLOW_AVD` if needed, and runs
+`flutter run` against it. The Qwen demo also starts the pinned Ollama model.
+Service logs go to `.loreflow/logs/`. Direct script invocations default to Qwen.
+
+Stop the demo with **Ctrl-C** or by quitting `flutter run`. On exit it sends SIGTERM to the services it started, waits for them to close, closes the emulator, and removes the demo lock. An Ollama server that was already running is left alone. If a run was interrupted or a stale demo lock remains, clean up with `./scripts/stop-demo.sh` (or `make stop`).
+
+Useful variants:
+
+```sh
+./scripts/setup.sh --skip-ollama     # skip the model pull when it is already installed
+./scripts/setup.sh --offline         # reuse the cached BGE encoder
+./scripts/build.sh                   # rebuild content packages and the APK only
+./scripts/demo.sh --build            # rebuild, then start the full demo
+./scripts/demo.sh --no-kokoro        # use the Android fallback voice only
+./scripts/demo.sh --keep-emulator    # leave the emulator running on exit
+./scripts/stop-demo.sh               # stop services and close the emulator
+./scripts/backend.sh                 # run only FastAPI in the foreground
+./scripts/kokoro.sh                  # run only Kokoro in the foreground
+make help                            # list the same entry points
+```
+
+Copy `.env.example` to `.env` to override the AVD, Kokoro directory, model pins, or encoder revision. The detailed manual commands, including USB-phone mode, remain below.
+
+If the app shows **Connect to the demo computer to use story help**, the emulator has no route to `10.0.2.2`. `demo.sh` now disables airplane mode and enables Wi-Fi automatically. To repair a running emulator by hand:
+
+```sh
+adb shell cmd connectivity airplane-mode disable
+adb shell svc wifi enable
+```
+
+Then tap **Retry**. The FastAPI and Kokoro ports are `8000` and `8002`.
+
 ## Build the library
 
 Use Flutter 3.47.8, Android SDK and NDK, JDK 17 or newer supported by Gradle, Python 3.14, FFmpeg with FFprobe, and Ollama. Run these commands from the repository root.
@@ -78,7 +129,7 @@ flutter devices
 flutter run -d <emulator-id>
 ```
 
-The emulator connects to the laptop's answer service at `http://10.0.2.2:8000` and its Kokoro worker at `http://10.0.2.2:8002`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. Kokoro reads checked responses from typed or spoken questions. If Kokoro is unavailable or takes more than two seconds to return audio, the app tries the installed offline Android voice. For optional microphone input, enable host microphone input in the emulator's Extended Controls and check that the device has on-device English recognition. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
+The emulator connects to the laptop's answer service at `http://10.0.2.2:8000` and its Kokoro worker at `http://10.0.2.2:8002`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. Kokoro reads checked responses from typed or spoken questions. If Kokoro is unavailable or takes more than five seconds to return audio, the app tries the installed offline Android voice. For optional microphone input, enable host microphone input in the emulator's Extended Controls and check that the device has on-device English recognition. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
 
 ### Enable “Hey Bramble” in the Android demo
 
@@ -138,3 +189,45 @@ flutter build apk --debug --no-pub
 ```
 
 GitHub Actions runs the Python and Flutter suites and compiles the Android debug app with a fixture catalog. The emulator walkthrough, listening trial, and quality gates are in the [implementation plan](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases).
+
+### Benchmark question answering
+
+With the bundled content and Ollama model installed, start `make backend MODEL=qwen`
+against a running Ollama server. In another terminal run:
+
+```sh
+.venv/bin/python scripts/benchmark-questions.py --target 3
+```
+
+The benchmark sends 24 question-and-position pairs across the two editions,
+twice by default. It reports complete HTTP response times, including retrieval
+and answer verification. It excludes one warmup request, checks expected answers,
+neutral outcomes and citation cutoffs, and exits with a failure if any case fails
+or p95 meets or exceeds the target. Use `--runs 1` for a single pass and
+`--url` to compare with a backend on another local port.
+
+### Try Gemini alongside Qwen
+
+Set `GEMINI_API_KEY` in your shell or in the git-ignored `.env`. Keep the
+Qwen backend on port 8000 and start a separate experimental backend:
+
+```sh
+LOREFLOW_BACKEND_PORT=8001 make backend
+```
+
+Run the same benchmark against each backend, sequentially:
+
+```sh
+.venv/bin/python scripts/benchmark-questions.py --url http://127.0.0.1:8000 --runs 1
+.venv/bin/python scripts/benchmark-questions.py --url http://127.0.0.1:8001 --runs 1 --interval 10
+```
+
+The Gemini backend uses Gemini 3.5 Flash-Lite for both answer generation and
+verification. It sends benchmark questions and selected transcript excerpts
+to Google's API. Retrieval and citation checks still run locally. Compare the
+per-question answers and failures alongside the p95 latencies.
+
+The pause between requests stays outside the measured latency. Adjust it for
+your project's [Gemini rate limits](https://aistudio.google.com/rate-limit).
+A full 24-case pass plus warmup can use up to 50 API calls because generation
+and verification each use a call.

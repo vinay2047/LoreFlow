@@ -4,6 +4,9 @@ import json
 
 import httpx
 
+CONTEXT_TOKENS = 8192
+KEEP_ALIVE = "15m"
+
 
 class ModelUnavailable(RuntimeError):
     pass
@@ -29,30 +32,42 @@ class Ollama:
             raise ModelUnavailable("Could not check local model") from None
 
     async def chat(self, prompt, data, schema, tokens, timeout: float) -> str:
+        # Ollama 0.31.1 applies the schema to Qwen's /api/generate output with thinking disabled.
         payload = {
             "model": self.model,
-            "messages": [
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-            ],
+            "system": prompt,
+            "prompt": json.dumps(data, ensure_ascii=False, separators=(",", ":")),
             "format": schema,
             "stream": False,
             "think": False,
-            "options": {"temperature": 0, "num_predict": tokens, "num_ctx": 8192},
-            "keep_alive": "15m",
+            "options": {"temperature": 0, "num_predict": tokens, "num_ctx": CONTEXT_TOKENS,
+                        "repeat_penalty": 1.0, "presence_penalty": 0},
+            "keep_alive": KEEP_ALIVE,
         }
+
         try:
-            result = await self.client.post("/api/chat", json=payload, timeout=timeout)
+            result_data = (await self._generate(payload, timeout)).json()
+            if not result_data.get("done") or result_data.get("done_reason") != "stop":
+                return ""
+            return result_data["response"]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return ""
+
+    async def preload(self, timeout: float) -> None:
+        await self._generate({
+            "model": self.model,
+            "prompt": "",
+            "stream": False,
+            "options": {"num_ctx": CONTEXT_TOKENS},
+            "keep_alive": KEEP_ALIVE,
+        }, timeout)
+
+    async def _generate(self, payload, timeout: float) -> httpx.Response:
+        try:
+            result = await self.client.post("/api/generate", json=payload, timeout=timeout)
             result.raise_for_status()
+            return result
         except httpx.TimeoutException:
             raise TimeoutError from None
         except httpx.HTTPError:
             raise ModelUnavailable("Could not reach local model") from None
-
-        try:
-            result_data = result.json()
-            if not result_data.get("done") or result_data.get("done_reason") != "stop":
-                return ""
-            return result_data["message"]["content"]
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return ""

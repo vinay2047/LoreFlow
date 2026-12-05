@@ -22,6 +22,7 @@ final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
   static const _playback = EventChannel('io.loreflow/device/playback');
   static const _voice = EventChannel('io.loreflow/device/voice');
   static const _maxSpeechBytes = 1500000;
+  static const _kokoroAudioTimeout = Duration(seconds: 5);
 
   final Uri? _kokoroEndpoint;
   HttpClient? _pendingVoice;
@@ -178,7 +179,7 @@ final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
           client,
           endpoint,
           text,
-        ).timeout(const Duration(seconds: 2));
+        ).timeout(_kokoroAudioTimeout);
       } on IOException {
         // Android's local voice remains available when Kokoro is unreachable.
       } on TimeoutException {

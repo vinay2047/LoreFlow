@@ -7,9 +7,10 @@ from unittest.mock import patch
 import httpx
 import numpy as np
 
-from service.answers import NEUTRAL_TEXT
+from service.answers import NEUTRAL_TEXT, VERIFICATION_SCHEMA
 from service.api import HelpService, create_app
 from service.content import LoadedBook
+from service.gemini import BASE_URL as GEMINI_BASE_URL, MODEL as GEMINI_MODEL, Gemini
 from service.help_contract import ContentPackage, Passage
 from service.ollama import ModelUnavailable, Ollama
 from service.retrieval import SearchIndex
@@ -108,6 +109,18 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
             })
             self.assertEqual(result.json()["text"], "Mara shelved it.")
 
+    async def test_nearby_correction_does_not_change_an_event_question(self):
+        correction = Passage("correction", "chapter", 0, 1000, '"No, no, she found it."')
+        event = Passage("event", "chapter", 1000, 2000, "Mara brought the map to Rhea.")
+        self.service = HelpService({
+            ("sample", "v1"): loaded("sample-hash", correction, event),
+        }, lambda text: np.array([1.0]), self.model)
+        self.model.gen = proposal(event.text, event.text, event.passage_id)
+        async with self.client() as client:
+            result = await client.post("/v1/help", json=BODY | {"question": "Who brought the map?"})
+        self.assertEqual(result.json()["outcome"], "answer")
+        self.assertNotIn("possible_dialogue_corrections", self.model.calls[0][1])
+
     async def test_dialogue_correction_keeps_only_eligible_lines_in_its_context(self):
         mistaken = Passage("claim", "chapter", 0, 1000, '"It is her map."')
         correction = Passage("correction", "chapter", 1000, 2000, '"No, no, she found it.')
@@ -189,6 +202,90 @@ class EndpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("CheckedAnswerMarker", logs.output[0])
         self.assertIn("verification_ms", logs.output[0])
         self.assertIn("'verification': 'supported'", logs.output[0])
+
+    async def test_gemini_endpoint_generates_and_verifies_using_only_heard_excerpts(self):
+        payloads = []
+        verdict = True
+
+        def generate(request):
+            self.assertEqual(request.method, "POST")
+            self.assertEqual(str(request.url), f"{GEMINI_BASE_URL}/v1beta/models/{GEMINI_MODEL}:generateContent")
+            payload = json.loads(request.content)
+            payloads.append(payload)
+            schema = payload["generationConfig"]["responseJsonSchema"]
+            output = proposal() if "claims" in schema["properties"] else {"supported": [verdict]}
+            return httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps(output)}]},
+            }]})
+
+        async with httpx.AsyncClient(base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(generate)) as remote:
+            self.service.model = Gemini(remote)
+            async with self.client() as client:
+                accepted = await client.post("/v1/help", json=BODY)
+                verdict = False
+                rejected = await client.post("/v1/help", json=BODY)
+
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(accepted.json()["text"], "Mara shelved it.")
+        self.assertEqual([source["passage_id"] for source in accepted.json()["sources"]], ["p1"])
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(rejected.json()["outcome"], "insufficient_evidence")
+        self.assertEqual([payload["generationConfig"]["maxOutputTokens"] for payload in payloads], [512, 160] * 2)
+        for payload in payloads:
+            data = json.loads(payload["contents"][0]["parts"][0]["text"])
+            self.assertEqual(data["excerpts"], [{"passage_id": "p1", "text": FIRST.text}])
+
+    async def test_gemini_retries_service_unavailable_during_generation_and_verification(self):
+        responses = iter((
+            httpx.Response(503),
+            httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": json.dumps(proposal())}]},
+            }]}),
+            httpx.Response(503),
+            httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP",
+                "content": {"parts": [{"text": '{"supported":[true]}'}]},
+            }]}),
+        ))
+        sent = []
+
+        def generate(request):
+            sent.append(request.content)
+            return next(responses)
+
+        async with httpx.AsyncClient(base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(generate)) as remote:
+            self.service.model = Gemini(remote)
+            async with self.client() as client:
+                with patch("service.gemini.RETRY_DELAY_SECONDS", 0):
+                    reply = await client.post("/v1/help", json=BODY)
+
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()["text"], "Mara shelved it.")
+        self.assertEqual(len(sent), 4)
+        self.assertEqual(sent[0], sent[1])
+        self.assertEqual(sent[2], sent[3])
+
+    async def test_gemini_leaves_persistent_outages_and_rate_limits_as_unavailable(self):
+        for status, expected_attempts in ((503, 2), (429, 1)):
+            with self.subTest(status=status):
+                attempts = []
+
+                def generate(request):
+                    attempts.append(request)
+                    return httpx.Response(status)
+
+                async with httpx.AsyncClient(
+                    base_url=GEMINI_BASE_URL, transport=httpx.MockTransport(generate),
+                ) as remote:
+                    self.service.model = Gemini(remote)
+                    async with self.client() as client:
+                        with patch("service.gemini.RETRY_DELAY_SECONDS", 0):
+                            reply = await client.post("/v1/help", json=BODY)
+
+                self.assertEqual(reply.status_code, 503)
+                self.assertEqual(len(attempts), expected_attempts)
 
     async def test_unsupported_contradictory_and_malformed_results_stay_neutral(self):
         async with self.client() as client:
@@ -447,19 +544,31 @@ class OllamaTest(unittest.IsolatedAsyncioTestCase):
             if request.url.path == "/api/tags":
                 return httpx.Response(200, json={"models": [{"name": "qwen3:4b", "digest": "a" * 64}]})
             return httpx.Response(200, json={
-                "message": {"content": "{}"}, "done": True, "done_reason": "stop",
+                "response": "{}", "done": True, "done_reason": "stop",
             })
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler),
                                      base_url="http://test") as client:
             ollama = Ollama(client, "qwen3:4b", "a" * 64)
             await ollama.check(1)
-            self.assertEqual(await ollama.chat("rules", {"question": "untrusted"}, {}, 160, 1), "{}")
+            self.assertEqual(
+                await ollama.chat("rules", {"question": "untrusted"}, VERIFICATION_SCHEMA, 160, 1),
+                "{}",
+            )
+            await ollama.preload(1)
             with self.assertRaises(ModelUnavailable):
                 await Ollama(client, "qwen3:4b", "b" * 64).check(1)
         sent = json.loads(calls[1].content)
-        self.assertEqual(sent["messages"][0], {"role": "system", "content": "rules"})
-        self.assertEqual(sent["messages"][1]["role"], "user")
+        self.assertEqual(calls[1].url.path, "/api/generate")
+        self.assertEqual(sent["format"], VERIFICATION_SCHEMA)
+        self.assertEqual(sent["system"], "rules")
+        self.assertEqual(json.loads(sent["prompt"]), {"question": "untrusted"})
         self.assertEqual(sent["options"]["num_predict"], 160)
         self.assertFalse(sent["think"])
         self.assertFalse(sent["stream"])
+        preload = json.loads(calls[2].content)
+        self.assertEqual(calls[2].url.path, "/api/generate")
+        self.assertEqual(preload["model"], sent["model"])
+        self.assertEqual(preload["prompt"], "")
+        self.assertEqual(preload["options"]["num_ctx"], sent["options"]["num_ctx"])
+        self.assertEqual(preload["keep_alive"], sent["keep_alive"])

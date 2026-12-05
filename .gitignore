@@ -4,6 +4,8 @@ __pycache__/
 /LoreFlow/
 /LoreFlow Innovation.pdf
 .venv/
+/.env
+/.loreflow/
 /content/generated/
 /app/assets/library/*
 !/app/assets/library/.gitkeep
