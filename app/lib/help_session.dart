@@ -15,7 +15,12 @@ abstract interface class PhoneSpeech {
 
   Future<void> stopCapture();
 
-  Future<bool> speak(String playerSession, String utteranceId, String text);
+  Future<bool> speak(
+    String playerSession,
+    String utteranceId,
+    String text, {
+    String language = 'en',
+  });
 
   Future<void> cancel({bool keepFocus = false});
 }
@@ -39,6 +44,7 @@ final class HelpTurn {
   var phase = HelpPhase.opening;
   var question = '';
   String? clarification;
+  List<String> graphEntities = const [];
   var anchorMs = 0;
   var cutoffMs = 0;
   var ready = false;
@@ -57,11 +63,13 @@ final class HelpSession {
     required PhoneSpeech speech,
     required HelpTransport transport,
     required bool Function() rewind,
+    String? Function()? responseLanguage,
     void Function(HelpTurn)? saveAnswer,
     String Function() identity = newIdentity,
   }) : _speech = speech,
        _transport = transport,
        _rewind = rewind,
+       _responseLanguage = responseLanguage,
        _saveAnswer = saveAnswer,
        _identity = identity {
     _playbackEvents = playback.changes.listen(_onPlayback);
@@ -71,6 +79,7 @@ final class HelpSession {
   final PhoneSpeech _speech;
   final HelpTransport _transport;
   final bool Function() _rewind;
+  final String? Function()? _responseLanguage;
   final void Function(HelpTurn)? _saveAnswer;
   final String Function() _identity;
   final _changes = StreamController<void>.broadcast();
@@ -117,11 +126,22 @@ final class HelpSession {
     }
   }
 
-  Future<void> ask({bool typed = false, int? wakeRun}) {
+  Future<void> ask({
+    bool typed = false,
+    int? wakeRun,
+    String question = '',
+    List<String> graphEntities = const [],
+  }) {
     if ((wakeRun != null && !playback.isPlaying) || (!typed && working)) {
       return Future.value();
     }
-    return _start(HelpMode.question, typed: typed, wakeRun: wakeRun);
+    return _start(
+      HelpMode.question,
+      typed: typed,
+      question: question,
+      wakeRun: wakeRun,
+      graphEntities: graphEntities,
+    );
   }
 
   Future<void> recap(HelpMode mode) {
@@ -134,12 +154,15 @@ final class HelpSession {
     bool typed = false,
     String question = '',
     int? wakeRun,
+    List<String> graphEntities = const [],
   }) async {
     if (_closed) return;
     final previous = _turn;
     final stop = _stop(keepFocus: false);
     final operation = _operation;
-    final next = HelpTurn(mode)..question = question;
+    final next = HelpTurn(mode)
+      ..question = question
+      ..graphEntities = List.unmodifiable(graphEntities);
     final visible = turn;
     if (visible?.phase == HelpPhase.result &&
         visible?.result?.outcome == HelpOutcome.answer) {
@@ -338,6 +361,8 @@ final class HelpSession {
           question: turn.mode == HelpMode.question ? turn.question : null,
           clarification: turn.clarification,
           voice: turn._voice,
+          graphEntities: turn.mode == HelpMode.question ? turn.graphEntities : const [],
+          responseLanguage: _responseLanguage?.call(),
         ),
       );
       _call = call;
@@ -408,6 +433,7 @@ final class HelpSession {
           playback.id,
           request.requestId,
           result.text,
+          language: result.responseLanguage,
         );
       } on Exception {
         // The checked result is still available as text.
