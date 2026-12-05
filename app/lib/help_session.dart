@@ -8,7 +8,10 @@ import 'playback.dart';
 enum HelpPhase { opening, capture, entry, waiting, speaking, result, failed }
 
 abstract interface class PhoneSpeech {
-  Future<String?> capture(String playerSession);
+  Future<String?> capture(
+    String playerSession, {
+    required void Function() onReady,
+  });
 
   Future<void> stopCapture();
 
@@ -35,6 +38,7 @@ final class HelpTurn {
   var anchorMs = 0;
   var cutoffMs = 0;
   var ready = false;
+  var listening = false;
   var resume = false;
   var resumed = false;
   var allowResume = true;
@@ -106,8 +110,12 @@ final class HelpSession {
     }
   }
 
-  Future<void> ask({bool typed = false}) =>
-      _start(HelpMode.question, typed: typed);
+  Future<void> ask({bool typed = false, int? wakeRun}) {
+    if ((wakeRun != null && !playback.isPlaying) || (!typed && working)) {
+      return Future.value();
+    }
+    return _start(HelpMode.question, typed: typed, wakeRun: wakeRun);
+  }
 
   Future<void> recap(HelpMode mode) {
     if (mode == HelpMode.question) throw ArgumentError.value(mode);
@@ -118,8 +126,10 @@ final class HelpSession {
     HelpMode mode, {
     bool typed = false,
     String question = '',
+    int? wakeRun,
   }) async {
     if (_closed) return;
+    final previous = _turn;
     final stop = _stop(keepFocus: false);
     final operation = _operation;
     final next = HelpTurn(mode)..question = question;
@@ -128,8 +138,13 @@ final class HelpSession {
     try {
       await stop;
       if (!_current(operation, next)) return;
-      final wasPlaying = await playback.pause(forHelp: true);
+      final wasPlaying = await playback.pause(forHelp: true, wakeRun: wakeRun);
       if (!_current(operation, next)) return;
+      if (wasPlaying == null) {
+        _turn = previous;
+        _notify();
+        return;
+      }
       final position = playback.positionMs;
       next
         ..resume = wasPlaying
@@ -167,6 +182,7 @@ final class HelpSession {
     final operation = _operation;
     turn
       ..phase = HelpPhase.capture
+      ..listening = false
       ..result = null
       ..saved = false
       ..clarification = null
@@ -174,7 +190,15 @@ final class HelpSession {
     _notify();
     String? transcript;
     try {
-      transcript = await _speech.capture(playback.id);
+      transcript = await _speech.capture(
+        playback.id,
+        onReady: () {
+          if (_current(operation, turn) && turn.phase == HelpPhase.capture) {
+            turn.listening = true;
+            _notify();
+          }
+        },
+      );
     } on Exception {
       transcript = null;
     }

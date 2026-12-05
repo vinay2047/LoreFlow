@@ -4,6 +4,8 @@ gradle-wrapper.jar
 /gradlew
 /gradlew.bat
 /local.properties
+/app/src/debug/assets/wake-model/*.onnx
+/app/src/debug/assets/wake-model/tokens.txt
 GeneratedPluginRegistrant.java
 .cxx/
 

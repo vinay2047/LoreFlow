@@ -6,6 +6,10 @@ import 'help_identity.dart';
 import 'library.dart';
 import 'local_data.dart';
 
+const demoServiceHost = bool.fromEnvironment('LOREFLOW_USB_DEMO')
+    ? '127.0.0.1'
+    : '10.0.2.2';
+
 enum HelpMode {
   question('question', NoteKind.question),
   recent('recap_recent', NoteKind.recapRecent),
@@ -75,7 +79,7 @@ final class DeviceHelpTransport implements HelpTransport {
   const DeviceHelpTransport(this.endpoint);
 
   DeviceHelpTransport.forDemo({required bool debugBuild})
-    : this(debugBuild ? Uri.parse('http://10.0.2.2:8000/v1/help') : null);
+    : this(debugBuild ? Uri.http('$demoServiceHost:8000', '/v1/help') : null);
 
   final Uri? endpoint;
 

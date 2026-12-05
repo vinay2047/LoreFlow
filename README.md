@@ -80,6 +80,50 @@ flutter run -d <emulator-id>
 
 The emulator connects to the laptop's answer service at `http://10.0.2.2:8000` and its Kokoro worker at `http://10.0.2.2:8002`. Use Ask, then Type when capture opens, and use Recap for the walkthrough. Kokoro reads checked responses from typed or spoken questions. If Kokoro is unavailable or takes more than two seconds to return audio, the app tries the installed offline Android voice. For optional microphone input, enable host microphone input in the emulator's Extended Controls and check that the device has on-device English recognition. [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) · [Emulator microphone settings](https://developer.android.com/studio/run/emulator-extended-controls)
 
+### Enable “Hey Genie” in the Android demo
+
+Android uses Sherpa-ONNX 2.0.3 and the English GigaSpeech Zipformer 3.3M int8 model to detect “Hey Genie” on-device. Android's on-device speech recognizer captures the question after wake detection. Setup uses a pretrained model and needs no account or API key. [Sherpa-ONNX release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3) · [English model and keyword setup](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html#sherpa-onnx-kws-zipformer-gigaspeech-3-3m-2024-01-01-english)
+
+From the repository root, stage the four model files for the debug APK. The generated `keywords.txt` is checked in alongside the model's upstream README.
+
+```sh
+(
+  set -eu
+  download_dir=$(mktemp -d)
+  trap 'rm -rf "$download_dir"' EXIT
+  model=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+  archive="$download_dir/$model.tar.bz2"
+  curl -fL "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$model.tar.bz2" -o "$archive"
+  printf '%s  %s\n' f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a "$archive" |
+    shasum -a 256 -c -
+  tar -xjf "$archive" -C "$download_dir"
+  cp "$download_dir/$model/"*.int8.onnx "$download_dir/$model/tokens.txt" \
+    app/android/app/src/debug/assets/wake-model/
+)
+```
+
+To regenerate the keyword list, install `sherpa-onnx==2.0.3`, `click`, `sentencepiece`, and `pypinyin` in a Python environment. Run the following with `model_dir` set to the extracted model directory. Sherpa-ONNX distinguishes the three similar phrases in the list, and LoreFlow only opens Ask on “Hey Genie.”
+
+```sh
+printf '%s\n' 'HEY GENIE' 'HEY JENNY' 'HEY GEMINI' 'HEY JAMIE' > keywords_raw.txt
+sherpa-onnx-cli text2token --tokens "$model_dir/tokens.txt" --tokens-type bpe \
+  --bpe-model "$model_dir/bpe.model" keywords_raw.txt \
+  app/android/app/src/debug/assets/wake-model/keywords.txt
+```
+
+Rebuild and run on Android 12 or newer with on-device English speech recognition. Enable **Hey Genie** in the player, allow microphone access, and start narration. Say “Hey Genie,” wait for **Listening…**, then ask your question. If the build lacks the model or the device cannot run wake detection, the player displays **Voice activation unavailable**. Tap **Ask** to speak or type. [Hands-free acceptance cases](LOREFLOW_IMPLEMENTATION_PLAN.md#9-demo-acceptance-test-cases)
+
+For the full demo on a USB-connected phone, run the laptop services above, then forward the two loopback ports and launch the debug app with USB mode enabled. Wake detection and question capture also work with the ports disconnected.
+
+```sh
+adb -s <phone-id> reverse tcp:8000 tcp:8000
+adb -s <phone-id> reverse tcp:8002 tcp:8002
+cd app
+flutter run -d <phone-id> --dart-define=LOREFLOW_USB_DEMO=true
+```
+
+The model archive identifies its license as Apache 2.0. The APK includes the upstream model README when using these debug assets and carries the Apache 2.0 license text with the Sherpa-ONNX library. [Upstream model licensing discussion](https://github.com/k2-fsa/sherpa-onnx/issues/3802)
+
 ## Run the checks
 
 ```sh

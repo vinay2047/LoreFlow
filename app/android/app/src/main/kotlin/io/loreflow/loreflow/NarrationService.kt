@@ -191,6 +191,10 @@ class NarrationService : MediaSessionService() {
 
     fun pausedForHelp(id: String) = matches(id) && !player.playWhenReady
 
+    // Media3 handles focus for this player and suppresses playback when focus is lost.
+    fun canListenForWake(id: String) = matches(id) && pending == null && player.isPlaying &&
+        player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
     private fun awaitPosition(cause: String, complete: (Map<String, Any>?) -> Unit) {
         val timeout = Runnable {
             resolvePending(null)
@@ -244,12 +248,16 @@ class NarrationService : MediaSessionService() {
 
     private fun report(cause: String, wasPlaying: Boolean = false): Map<String, Any>? {
         val id = activeId ?: return null
+        // A manual seek can briefly buffer while playback is still requested.
+        val seekingDuringPlayback =
+            cause == "buffered" && pending?.cause == "seek" && player.playWhenReady
         val position = (if (player.isPlaying) player.currentPosition else anchor).coerceAtLeast(0)
         val intervals = closedRanges.map { listOf(it.first, it.last) }.toMutableList()
         segmentStart?.let { if (position > it) intervals.add(listOf(it, position)) }
         return mapOf(
             "sessionId" to id, "sequence" to ++sequence, "positionMs" to position,
-            "playing" to player.isPlaying, "wasPlaying" to wasPlaying, "cause" to cause,
+            "playing" to (player.isPlaying || seekingDuringPlayback),
+            "wasPlaying" to wasPlaying, "cause" to cause,
             "ranges" to intervals,
         )
     }

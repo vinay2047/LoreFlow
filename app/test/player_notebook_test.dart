@@ -28,6 +28,8 @@ class Player implements Narration {
   Stream<PlaybackReport> get events => const Stream.empty();
   int sequence = 0;
   int position = 15000;
+  int? openedAt;
+  int playCount = 0;
 
   PlaybackReport _report(String sessionId, PlaybackCause cause) =>
       PlaybackReport(
@@ -44,12 +46,20 @@ class Player implements Narration {
     Book book,
     String sessionId,
     int positionMs,
-  ) async => _report(sessionId, PlaybackCause.opened);
+  ) async {
+    openedAt = positionMs;
+    return _report(sessionId, PlaybackCause.opened);
+  }
+
   @override
   Future<PlaybackReport> play(
     String sessionId, {
     bool automatic = false,
-  }) async => _report(sessionId, PlaybackCause.started);
+  }) async {
+    playCount++;
+    return _report(sessionId, PlaybackCause.started);
+  }
+
   @override
   Future<PlaybackReport> pause(
     String sessionId, {
@@ -78,7 +88,10 @@ class Speech implements PhoneSpeech {
   final spoken = <String>[];
 
   @override
-  Future<String?> capture(String playerSession) async => transcript;
+  Future<String?> capture(
+    String playerSession, {
+    required void Function() onReady,
+  }) async => transcript;
   @override
   Future<void> stopCapture() async {}
   @override
@@ -123,18 +136,52 @@ class Transport implements HelpTransport {
   }
 }
 
-Future<void> tapText(WidgetTester tester, String text) async {
-  final findText = find.text(text);
+Future<void> tapText(WidgetTester tester, String text) =>
+    tapWidget(tester, find.text(text));
+
+Future<void> tapWidget(WidgetTester tester, Finder target) async {
   for (var i = 0; i < 5 && find.byType(SnackBar).evaluate().isNotEmpty; i++) {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   }
-  await tester.ensureVisible(findText);
-  await tester.tap(findText);
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
   await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets('Resume opens the saved position and starts playback', (
+    tester,
+  ) async {
+    final store = LocalData(sqlite3.openInMemory());
+    addTearDown(store.close);
+    final progress = ProgressRepository(store);
+    progress.save(
+      book.key,
+      ProgressSnapshot(positionMs: 15000, ranges: const [], revision: 1),
+    );
+    final player = Player();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LibraryView(
+          books: const [book],
+          data: store,
+          progress: progress,
+          narration: player,
+          speech: Speech(),
+          transport: Transport(),
+        ),
+      ),
+    );
+
+    expect(find.text('0:15 of 2:00'), findsOneWidget);
+    await tapText(tester, 'Resume');
+
+    expect(player.openedAt, 15000);
+    expect(player.playCount, 1);
+  });
+
   testWidgets(
     'saving help after a seek shows it in Notebook at that position',
     (tester) async {
@@ -152,7 +199,13 @@ void main() {
           ),
         ),
       );
-      await tapText(tester, book.title);
+      await tapWidget(
+        tester,
+        find.descendant(
+          of: find.byType(InkWell),
+          matching: find.text(book.title),
+        ),
+      );
       tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(24000);
       await tester.pumpAndSettle();
       await tapText(tester, 'Recap');
@@ -203,7 +256,13 @@ void main() {
           ),
         ),
       );
-      await tapText(tester, book.title);
+      await tapWidget(
+        tester,
+        find.descendant(
+          of: find.byType(InkWell),
+          matching: find.text(book.title),
+        ),
+      );
 
       speech.transcript = 'What does covert mean?';
       await tapText(tester, 'Ask');

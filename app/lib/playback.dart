@@ -56,6 +56,23 @@ abstract interface class Narration {
   Future<PlaybackReport> close(String sessionId);
 }
 
+enum WakeStatus { idle, starting, listening, detected, unavailable }
+
+typedef WakeEvent = ({String sessionId, WakeStatus status, int? run});
+
+abstract interface class WakePhrase {
+  Stream<WakeEvent> get wakeEvents;
+
+  Future<void> configureWake(
+    String sessionId, {
+    required bool enabled,
+    required bool visible,
+    bool requestPermission = false,
+  });
+
+  Future<PlaybackReport?> pauseForWake(String sessionId, int run);
+}
+
 final class PlaybackSession {
   PlaybackSession({
     required this.book,
@@ -107,11 +124,16 @@ final class PlaybackSession {
         _accept(await _narration.play(id, automatic: automatic));
       });
 
-  Future<bool> pause({bool forHelp = false}) => _enqueue(() async {
-    final report = await _narration.pause(id, forHelp: forHelp);
-    _accept(report);
-    return report.wasPlaying;
-  });
+  Future<bool?> pause({bool forHelp = false, int? wakeRun}) =>
+      _enqueue(() async {
+        final narration = _narration;
+        final report = wakeRun == null
+            ? await narration.pause(id, forHelp: forHelp)
+            : await (narration as WakePhrase).pauseForWake(id, wakeRun);
+        if (report == null) return null;
+        _accept(report);
+        return report.wasPlaying;
+      });
 
   Future<void> seek(
     int position, {
@@ -208,13 +230,15 @@ final class PlaybackSession {
   }
 
   void save() {
-    _lastSave = _now();
+    final savedAt = _now();
+    _lastSave = savedAt;
     saveFailed = !_progress.save(
       book.key,
       ProgressSnapshot(
         positionMs: positionMs,
         ranges: _history.ranges,
         revision: ++_revision,
+        updatedAt: savedAt.millisecondsSinceEpoch,
       ),
     );
     if (!_closed) _progress.retryOtherBooks(book.key);
