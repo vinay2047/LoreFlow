@@ -15,22 +15,23 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from service.answers import (
-    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA, SINGLE_SOURCE_DEFINITION,
+    FACT_VERIFICATION_PROMPT, FACT_VERIFICATION_SCHEMA,
     SINGLE_SOURCE_DEFINITION_SCHEMA, InvalidAnswer, cited_addressees, definition_pattern,
-    definition_term, fact_verification_input, generation_plan, named_speaker,
+    definition_term, fact_verification_input, generation_plan, is_relationship_question, named_speaker,
     needs_fact_check, needs_speaker_check, read_proposal, read_single_source_definition, response,
-    response_identity,
+    response_identity, single_source_definition_prompt,
     verification_input, verification_policy,
     verify_fact, verify_verdict,
 )
 from service.content import Encoder, load_library
-from service.gemini import BASE_URL as GEMINI_BASE_URL, Gemini, VoiceAction
+from service.gemini import BASE_URL as GEMINI_BASE_URL, MODEL as GEMINI_MODEL, Gemini, VoiceAction
+from service.graph import load_character_graphs
 from service.help_contract import (
-    QUESTION, SAVE_CURRENT, SEEK_RELATIVE, HelpRequestError, book_title_key, parse_help_request, question_book_scopes,
+    QUESTION, SAVE_CURRENT, SEEK_RELATIVE, HelpRequestError, book_title_key, detect_response_language, parse_help_request, question_book_scopes,
 )
 from service.ollama import ModelUnavailable, Ollama
 from service.recap import load_reviewed_recaps, reviewed_points
-from service.retrieval import select_evidence
+from service.retrieval import is_broad_question, select_evidence
 
 LOG = logging.getLogger("loreflow.help")
 MAX_BODY = 16_384
@@ -52,7 +53,7 @@ class Deadline:
 
 
 class HelpService:
-    def __init__(self, library, embed_query, model, *, reviewed_recaps=None, clock=time.monotonic):
+    def __init__(self, library, embed_query, model, *, reviewed_recaps=None, graphs=None, clock=time.monotonic):
         self.library = library
         self.packages = {identity: loaded.package for identity, loaded in library.items()}
         self.book_ids_by_title: dict[str, set[str]] = {}
@@ -62,6 +63,7 @@ class HelpService:
         self.embed_query = embed_query
         self.model = model
         self.reviewed_recaps = reviewed_recaps if reviewed_recaps is not None else {}
+        self.graphs = graphs if graphs is not None else {}
         self.clock = clock
         self.model_slot = asyncio.Lock()
         self.retrieval_work = None
@@ -101,7 +103,10 @@ class HelpService:
             if action.question and self._scopes_other_book(action.question, request.book_id):
                 return response(request) | {"resolved_mode": QUESTION}
             question = (action.question or request.question) if action.mode == QUESTION else None
-            request = replace(request, mode=action.mode, question=question)
+            lang = request.response_language
+            if lang == "en" and question:
+                lang = detect_response_language(question) or "en"
+            request = replace(request, mode=action.mode, question=question, response_language=lang)
             result = await self._answer(request, loaded, deadline, timings)
             result["resolved_mode"] = action.mode
             if action.save_to_notebook:
@@ -123,7 +128,10 @@ class HelpService:
         if self.retrieval_work and not self.retrieval_work.done():
             raise ModelUnavailable("Retrieval busy")
         self.retrieval_work = asyncio.create_task(
-            asyncio.to_thread(select_evidence, request, loaded.index, self.embed_query),
+            asyncio.to_thread(
+                select_evidence, request, loaded.index, self.embed_query,
+                graph=self.graphs.get(book),
+            ),
         )
         self.retrieval_work.add_done_callback(_consume_task)
         evidence = await asyncio.shield(self.retrieval_work)
@@ -155,7 +163,7 @@ class HelpService:
                     await self.model.check(deadline.remaining())
                     if definition_source:
                         proposal = await self.model.chat(
-                            SINGLE_SOURCE_DEFINITION,
+                            single_source_definition_prompt(request),
                             {"question": request.question, "sentence": definition_source.text},
                             SINGLE_SOURCE_DEFINITION_SCHEMA, 90, deadline.remaining(),
                         )
@@ -192,7 +200,9 @@ class HelpService:
                         prompt, schema = verification_policy(
                             len(items), check_speaker=check_speaker,
                             check_direct_answer=(request.mode == QUESTION and outcome == "answer"
-                                                 and not term),
+                                                 and not term and not is_broad_question(request.question)
+                                                 and not is_relationship_question(request)),
+                            response_language=request.response_language,
                         )
                         data = verification_input(request, evidence, outcome, items,
                                                   check_speaker=check_speaker)
@@ -251,9 +261,15 @@ async def configured_model():
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             raise ValueError("GEMINI_API_KEY is required for the Gemini experiment")
+        gemini_model = os.environ.get("LOREFLOW_GEMINI_MODEL", GEMINI_MODEL).strip() or GEMINI_MODEL
+        fallback_raw = os.environ.get(
+            "LOREFLOW_GEMINI_FALLBACK_MODELS",
+            "gemini-3.1-flash-lite,gemini-2.5-flash-lite",
+        )
+        fallback_models = tuple(part.strip() for part in fallback_raw.split(",") if part.strip())
         async with httpx.AsyncClient(base_url=GEMINI_BASE_URL, headers={"x-goog-api-key": key},
                                      trust_env=False) as client:
-            yield Gemini(client)
+            yield Gemini(client, model=gemini_model, fallback_models=fallback_models)
         return
     if provider != "ollama":
         raise ValueError("LOREFLOW_MODEL_PROVIDER must be ollama or gemini")
@@ -283,13 +299,36 @@ def create_app(service=None):
         library = load_library(Path(os.environ["LOREFLOW_PACKAGE_ROOT"]), revision)
         default_recaps = Path(__file__).resolve().parent.parent / "content" / "recaps"
         reviewed_recaps = load_reviewed_recaps(Path(os.environ.get("LOREFLOW_RECAP_ROOT", default_recaps)), library)
+        default_graphs = Path(__file__).resolve().parent.parent / "content" / "graphs"
+        graphs = load_character_graphs(Path(os.environ.get("LOREFLOW_GRAPH_ROOT", default_graphs)), library)
         encoder = Encoder(revision, local_files_only=True)
         async with configured_model() as model:
             app.state.help_service = HelpService(library, encoder.query, model,
-                                                 reviewed_recaps=reviewed_recaps)
+                                                 reviewed_recaps=reviewed_recaps, graphs=graphs)
             yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    if service is not None:
+        app.state.help_service = service
+
+    @app.get("/v1/graph/{book_id}/{package_version}")
+    async def graph_endpoint(request: Request, book_id: str, package_version: str, cutoff_ms: int):
+        service_obj = request.app.state.help_service
+        identity = (book_id, package_version)
+        loaded = service_obj.library.get(identity)
+        if loaded is None:
+            return JSONResponse({"detail": "Content package not found"}, status_code=409)
+        if cutoff_ms < 0 or cutoff_ms > loaded.package.duration_ms:
+            return JSONResponse({"detail": "Invalid cutoff_ms"}, status_code=422)
+        graph = service_obj.graphs.get(identity)
+        snapshot = graph.snapshot_json(cutoff_ms) if graph is not None else {"nodes": [], "edges": []}
+        return JSONResponse({
+            "book_id": book_id,
+            "package_version": package_version,
+            "manifest_fingerprint": loaded.package.manifest_fingerprint,
+            "cutoff_ms": cutoff_ms,
+            **snapshot,
+        })
 
     @app.post("/v1/help")
     async def help_endpoint(request: Request):
