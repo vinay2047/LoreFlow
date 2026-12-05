@@ -163,7 +163,12 @@ class FakeSpeech implements PhoneSpeech {
   }
 
   @override
-  Future<bool> speak(String playerSession, String utteranceId, String text) {
+  Future<bool> speak(
+    String playerSession,
+    String utteranceId,
+    String text, {
+    String language = 'en',
+  }) {
     commands.add('speak');
     final completion = Completer<bool>();
     utterances.add((id: utteranceId, text: text, completion: completion));

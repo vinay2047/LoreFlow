@@ -128,8 +128,9 @@ class Speech implements PhoneSpeech {
   Future<bool> speak(
     String playerSession,
     String utteranceId,
-    String text,
-  ) async {
+    String text, {
+    String language = 'en',
+  }) async {
     spoken.add(text);
     return false;
   }
@@ -246,7 +247,7 @@ void main() {
     expect(find.text('Active Listening'), findsNothing);
     await tapWidget(tester, find.byTooltip('Listening settings'));
     expect(find.text('Active Listening'), findsOneWidget);
-    expect(find.text('Say “Hey Bramble” during narration.'), findsOneWidget);
+    expect(find.text('Say “Hey Jarvis” during narration.'), findsOneWidget);
 
     await tapWidget(tester, find.text('Active Listening'));
     expect(store.wakeEnabled, isTrue);
