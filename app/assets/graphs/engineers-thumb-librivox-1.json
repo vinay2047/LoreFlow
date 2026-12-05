@@ -1,0 +1,97 @@
+{
+  "manifest_fingerprint": "a296016d5b8e3fe25ba33751b92c5764c59699610b03487ec8efc36389a33bc5",
+  "nodes": [
+    {
+      "node_id": "sherlock_holmes",
+      "canonical_name": "Sherlock Holmes",
+      "kind": "person",
+      "first_seen_ms": 37470
+    },
+    {
+      "node_id": "john_watson",
+      "canonical_name": "John Watson",
+      "kind": "person",
+      "first_seen_ms": 37470
+    },
+    {
+      "node_id": "victor_hatherley",
+      "canonical_name": "Victor Hatherley",
+      "kind": "person",
+      "first_seen_ms": 37470
+    },
+    {
+      "node_id": "lysander_stark",
+      "canonical_name": "Lysander Stark",
+      "kind": "person",
+      "first_seen_ms": 592780
+    },
+    {
+      "node_id": "elise",
+      "canonical_name": "Elise",
+      "kind": "person",
+      "first_seen_ms": 1201980
+    },
+    {
+      "node_id": "ferguson",
+      "canonical_name": "Ferguson",
+      "kind": "person",
+      "first_seen_ms": 1446020
+    },
+    {
+      "node_id": "bradstreet",
+      "canonical_name": "Bradstreet",
+      "kind": "person",
+      "first_seen_ms": 2310610
+    }
+  ],
+  "aliases": [
+    {
+      "node_id": "sherlock_holmes",
+      "surface_form": "Mr. Sherlock Holmes",
+      "revealed_at_ms": 37470
+    },
+    {
+      "node_id": "victor_hatherley",
+      "surface_form": "Mr. Hatherley",
+      "revealed_at_ms": 37470
+    },
+    {
+      "node_id": "lysander_stark",
+      "surface_form": "Colonel Lysander Stark",
+      "revealed_at_ms": 592780
+    },
+    {
+      "node_id": "elise",
+      "surface_form": "Elise",
+      "revealed_at_ms": 1922160
+    },
+    {
+      "node_id": "ferguson",
+      "surface_form": "Mr. Ferguson",
+      "revealed_at_ms": 1446020
+    },
+    {
+      "node_id": "bradstreet",
+      "surface_form": "Bradstreet",
+      "revealed_at_ms": 2310610
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "e01",
+      "from_id": "john_watson",
+      "to_id": "sherlock_holmes",
+      "relation": "friend",
+      "passage_id": "s0001",
+      "verbatim": "submitted to my friend, Mr. Sherlock Holmes"
+    },
+    {
+      "edge_id": "e02",
+      "from_id": "victor_hatherley",
+      "to_id": "john_watson",
+      "relation": "patient",
+      "passage_id": "s0015",
+      "verbatim": "\"It's a new patient,\""
+    }
+  ]
+}

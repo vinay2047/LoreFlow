@@ -1,0 +1,141 @@
+{
+  "manifest_fingerprint": "4ef5a4e83463f5edc4eea00bd7e98995b6eb9e70f8f52ab12864f155e9017ea1",
+  "nodes": [
+    {
+      "node_id": "sherlock_holmes",
+      "canonical_name": "Sherlock Holmes",
+      "kind": "person",
+      "first_seen_ms": 33600
+    },
+    {
+      "node_id": "john_watson",
+      "canonical_name": "John Watson",
+      "kind": "person",
+      "first_seen_ms": 33600
+    },
+    {
+      "node_id": "peterson",
+      "canonical_name": "Peterson",
+      "kind": "person",
+      "first_seen_ms": 181320
+    },
+    {
+      "node_id": "henry_baker",
+      "canonical_name": "Henry Baker",
+      "kind": "person",
+      "first_seen_ms": 922000
+    },
+    {
+      "node_id": "john_horner",
+      "canonical_name": "John Horner",
+      "kind": "person",
+      "first_seen_ms": 781560
+    },
+    {
+      "node_id": "countess_of_morcar",
+      "canonical_name": "Countess of Morcar",
+      "kind": "person",
+      "first_seen_ms": 824440
+    },
+    {
+      "node_id": "inspector_bradstreet",
+      "canonical_name": "Inspector Bradstreet",
+      "kind": "person",
+      "first_seen_ms": 872880
+    },
+    {
+      "node_id": "mrs_hudson",
+      "canonical_name": "Mrs. Hudson",
+      "kind": "person",
+      "first_seen_ms": 1118750
+    },
+    {
+      "node_id": "breckinridge",
+      "canonical_name": "Breckinridge",
+      "kind": "person",
+      "first_seen_ms": 1422890
+    },
+    {
+      "node_id": "james_ryder",
+      "canonical_name": "James Ryder",
+      "kind": "person",
+      "first_seen_ms": 824440
+    },
+    {
+      "node_id": "catherine_cusack",
+      "canonical_name": "Catherine Cusack",
+      "kind": "person",
+      "first_seen_ms": 2043560
+    }
+  ],
+  "aliases": [
+    {
+      "node_id": "john_watson",
+      "surface_form": "Doctor",
+      "revealed_at_ms": 2479940
+    },
+    {
+      "node_id": "james_ryder",
+      "surface_form": "John Robinson",
+      "revealed_at_ms": 1877760
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "e01",
+      "from_id": "john_watson",
+      "to_id": "sherlock_holmes",
+      "relation": "friend",
+      "passage_id": "s0001",
+      "verbatim": "my friend Sherlock Holmes"
+    },
+    {
+      "edge_id": "e02",
+      "from_id": "peterson",
+      "to_id": "sherlock_holmes",
+      "relation": "client",
+      "passage_id": "s0038",
+      "verbatim": "He brought round both hat and goose to me on Christmas morning"
+    },
+    {
+      "edge_id": "e03",
+      "from_id": "john_horner",
+      "to_id": "countess_of_morcar",
+      "relation": "accused of stealing from",
+      "passage_id": "s0141",
+      "verbatim": "John Horner, a plumber, was accused of having abstracted it from the lady's jewel-case."
+    },
+    {
+      "edge_id": "e04",
+      "from_id": "james_ryder",
+      "to_id": "countess_of_morcar",
+      "relation": "employee",
+      "passage_id": "s0147",
+      "verbatim": "James Ryder, upper-attendant at the hotel, gave his evidence to the effect that he had shown Horner up to the dressing-room of the Countess of Morcar"
+    },
+    {
+      "edge_id": "e05",
+      "from_id": "inspector_bradstreet",
+      "to_id": "john_horner",
+      "relation": "arrested",
+      "passage_id": "s0152",
+      "verbatim": "Inspector Bradstreet, B division, gave evidence as to the arrest of Horner"
+    },
+    {
+      "edge_id": "e06",
+      "from_id": "mrs_hudson",
+      "to_id": "sherlock_holmes",
+      "relation": "employee",
+      "passage_id": "s0206",
+      "verbatim": "perhaps I ought to ask Mrs. Hudson to examine its crop"
+    },
+    {
+      "edge_id": "e07",
+      "from_id": "catherine_cusack",
+      "to_id": "countess_of_morcar",
+      "relation": "employee",
+      "passage_id": "s0436",
+      "verbatim": "It was Catherine Cusack who told me of it"
+    }
+  ]
+}
