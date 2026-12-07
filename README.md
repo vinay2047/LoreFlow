@@ -318,3 +318,20 @@ The pause between requests stays outside the measured latency. Adjust it for
 your project's [Gemini rate limits](https://aistudio.google.com/rate-limit).
 A full 24-case pass plus warmup can use up to 50 API calls because generation
 and verification each use a call.
+
+---
+
+## Contributors
+
+**Group 5 — Design Thinking & Innovation**
+
+- **Lakshya Gupta** ([@Lakshya-Gupta1224](https://github.com/Lakshya-Gupta1224)) — AI · TTS & Voice
+- **Vinay Mohan Vinod** ([@vinay2047](https://github.com/vinay2047)) — AI · RAG & Verification
+- **Harsh Verma** ([@harshverma14](https://github.com/harshverma14)) — AI · Wake Word & STT
+- **Divyansh Gupta** ([@divyansh9369](https://github.com/divyansh9369)) — Frontend · Player & State
+- **Fatima Hussain** ([@fatimacysc](https://github.com/fatimacysc)) — Frontend · UX & Design
+- **Sanchita Anil Agte** ([@san-dae](https://github.com/san-dae)) — Frontend · Notebook & Voice UI
+- **Mangesh Agrawal** ([@MangeshCodes](https://github.com/MangeshCodes)) — Backend · API
+- **Javvadi Jagannadha Suri** ([@jagannadh37](https://github.com/jagannadh37)) — Backend · Horizon Engine
+- [@MatrixVoyage](https://github.com/MatrixVoyage)
+- [@newdayrocks](https://github.com/newdayrocks)
