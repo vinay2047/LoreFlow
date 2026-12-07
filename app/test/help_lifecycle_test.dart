@@ -325,7 +325,7 @@ void main() {
     await voiceCommand('Rewind ten seconds', 'seek_relative', seconds: -10);
     expect(playback.positionMs, 3000);
     expect(playback.isPlaying, isTrue);
-      expect(audio.commands.last, 'play');
+    expect(audio.commands.last, 'play');
     expect(help.turn, isNull);
 
     await voiceCommand(

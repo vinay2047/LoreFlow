@@ -361,7 +361,9 @@ final class HelpSession {
           question: turn.mode == HelpMode.question ? turn.question : null,
           clarification: turn.clarification,
           voice: turn._voice,
-          graphEntities: turn.mode == HelpMode.question ? turn.graphEntities : const [],
+          graphEntities: turn.mode == HelpMode.question
+              ? turn.graphEntities
+              : const [],
           responseLanguage: _responseLanguage?.call(),
         ),
       );
@@ -503,9 +505,7 @@ final class HelpSession {
     if (restored != null && !restored.saved) _saveAnswer?.call(restored);
     _notify();
     if (turn.resume && playback.positionMs < playback.book.durationMs) {
-      await playback.play(
-        allowed: () => !_closed && _operation == operation,
-      );
+      await playback.play(allowed: () => !_closed && _operation == operation);
     }
   }
 

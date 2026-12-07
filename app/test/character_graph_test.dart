@@ -26,8 +26,16 @@ void main() {
       ),
     ],
     aliases: [
-      GraphAlias(nodeId: 'alice', surfaceForm: 'the courier', revealedAtMs: 1000),
-      GraphAlias(nodeId: 'alice', surfaceForm: 'Lady Alice', revealedAtMs: 5000),
+      GraphAlias(
+        nodeId: 'alice',
+        surfaceForm: 'the courier',
+        revealedAtMs: 1000,
+      ),
+      GraphAlias(
+        nodeId: 'alice',
+        surfaceForm: 'Lady Alice',
+        revealedAtMs: 5000,
+      ),
     ],
     edges: [
       GraphEdge(
@@ -82,53 +90,54 @@ void main() {
     expect(payload['graph_entities'], ['Alice', 'Bob']);
   });
 
-  testWidgets('CharacterGraphView opens edge sheet and returns GraphAskRequest', (
-    tester,
-  ) async {
-    GraphAskRequest? result;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: ElevatedButton(
-                onPressed: () async {
-                  result = await Navigator.of(context).push<GraphAskRequest>(
-                    MaterialPageRoute(
-                      builder: (_) => const CharacterGraphView(
-                        bookTitle: 'Sample Book',
-                        graph: sampleGraph,
-                        positionMs: 2000,
+  testWidgets(
+    'CharacterGraphView opens edge sheet and returns GraphAskRequest',
+    (tester) async {
+      GraphAskRequest? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    result = await Navigator.of(context).push<GraphAskRequest>(
+                      MaterialPageRoute(
+                        builder: (_) => const CharacterGraphView(
+                          bookTitle: 'Sample Book',
+                          graph: sampleGraph,
+                          positionMs: 2000,
+                        ),
                       ),
-                    ),
-                  );
-                },
-                child: const Text('Open'),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Alice'), findsOneWidget);
-    expect(find.text('Bob'), findsOneWidget);
-    expect(find.text('friends'), findsOneWidget);
-    expect(find.text('House Vance'), findsNothing);
+      expect(find.text('Alice'), findsOneWidget);
+      expect(find.text('Bob'), findsOneWidget);
+      expect(find.text('friends'), findsOneWidget);
+      expect(find.text('House Vance'), findsNothing);
 
-    await tester.tap(find.text('friends'));
-    await tester.pumpAndSettle();
-    expect(find.text('Where did they meet?'), findsOneWidget);
+      await tester.tap(find.text('friends'));
+      await tester.pumpAndSettle();
+      expect(find.text('Where did they meet?'), findsOneWidget);
 
-    await tester.tap(find.text('Where did they meet?'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Where did they meet?'));
+      await tester.pumpAndSettle();
 
-    expect(result, isNotNull);
-    expect(result!.entities, ['Alice', 'Bob']);
-    expect(result!.question, 'Where did Alice and Bob meet?');
-    expect(result!.submitNow, isTrue);
-  });
+      expect(result, isNotNull);
+      expect(result!.entities, ['Alice', 'Bob']);
+      expect(result!.question, 'Where did Alice and Bob meet?');
+      expect(result!.submitNow, isTrue);
+    },
+  );
 }

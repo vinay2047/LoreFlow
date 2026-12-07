@@ -88,10 +88,8 @@ abstract interface class HelpTransport {
 }
 
 final class DeviceHelpTransport implements HelpTransport {
-  const DeviceHelpTransport(
-    this.endpoint, {
-    String Function()? hostResolver,
-  }) : _hostResolver = hostResolver;
+  const DeviceHelpTransport(this.endpoint, {String Function()? hostResolver})
+    : _hostResolver = hostResolver;
 
   DeviceHelpTransport.forDemo({
     required bool debugBuild,

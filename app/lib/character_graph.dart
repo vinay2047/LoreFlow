@@ -168,11 +168,7 @@ Future<CharacterGraph> loadCharacterGraph(
         revealedAt is int &&
         nodeIds.contains(nodeId)) {
       aliases.add(
-        GraphAlias(
-          nodeId: nodeId,
-          surfaceForm: form,
-          revealedAtMs: revealedAt,
-        ),
+        GraphAlias(nodeId: nodeId, surfaceForm: form, revealedAtMs: revealedAt),
       );
     }
   }
@@ -264,10 +260,12 @@ class _CharacterGraphViewState extends State<CharacterGraphView> {
     }
     final boxW = math.max(1.0, maxX - minX);
     final boxH = math.max(1.0, maxY - minY);
-    final scale = math.min(
-      1.0,
-      math.min(viewport.width / boxW, viewport.height / boxH) * 0.94,
-    ).clamp(0.45, 1.0);
+    final scale = math
+        .min(
+          1.0,
+          math.min(viewport.width / boxW, viewport.height / boxH) * 0.94,
+        )
+        .clamp(0.45, 1.0);
     final cx = (minX + maxX) / 2;
     final cy = (minY + maxY) / 2;
     final tx = viewport.width / 2 - cx * scale;
@@ -313,9 +311,8 @@ class _CharacterGraphViewState extends State<CharacterGraphView> {
             const Text('Character graph'),
             Text(
               '${widget.bookTitle} · through ${timeLabel(widget.positionMs)}',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.onSurfaceVariant),
             ),
           ],
         ),
@@ -359,16 +356,14 @@ class _CharacterGraphViewState extends State<CharacterGraphView> {
               children: [
                 Text(
                   '${displayedNodes.length} characters · ${displayedEdges.length} connections',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: colors.onSurfaceVariant),
                 ),
                 const Spacer(),
                 Text(
                   'Tap a node or edge to ask',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: colors.primary,
-                  ),
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: colors.primary),
                 ),
               ],
             ),
@@ -384,9 +379,8 @@ class _CharacterGraphViewState extends State<CharacterGraphView> {
                             ? 'No character graph is bundled for this title.'
                             : 'No characters reached yet at ${timeLabel(widget.positionMs)}.',
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodyLarge
+                            ?.copyWith(color: colors.onSurfaceVariant),
                       ),
                     ),
                   )
@@ -606,7 +600,9 @@ class _CharacterGraphViewState extends State<CharacterGraphView> {
           a.dy + (b.dy - a.dy) * t,
         );
         final collides = placed.any(
-          (p) => (p.dx - candidate.dx).abs() < 104 && (p.dy - candidate.dy).abs() < 28,
+          (p) =>
+              (p.dx - candidate.dx).abs() < 104 &&
+              (p.dy - candidate.dy).abs() < 28,
         );
         if (!collides) {
           chosen = candidate;
@@ -736,9 +732,8 @@ class _CharacterGraphViewState extends State<CharacterGraphView> {
                 const SizedBox(height: 8),
                 Text(
                   '“${edge.verbatim}”',
-                  style: Theme.of(sheetContext).textTheme.bodyMedium?.copyWith(
-                    fontStyle: FontStyle.italic,
-                  ),
+                  style: Theme.of(sheetContext).textTheme.bodyMedium
+                      ?.copyWith(fontStyle: FontStyle.italic),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -882,9 +877,8 @@ class _NodePill extends StatelessWidget {
                     aliases.first,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: colors.onSurfaceVariant),
                   ),
               ],
             ),
@@ -926,9 +920,8 @@ class _EdgeLabelChip extends StatelessWidget {
                 edge.relation,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colors.onSurface,
-                ),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: colors.onSurface),
               ),
             ),
           ),

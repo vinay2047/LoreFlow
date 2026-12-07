@@ -415,10 +415,9 @@ final class LocalData implements ProgressStorage {
   void setServerHost(String value) {
     final trimmed = value.trim();
     if (trimmed.isEmpty) {
-      _db.execute(
-        'DELETE FROM string_preference WHERE setting = ?',
-        ['server_host'],
-      );
+      _db.execute('DELETE FROM string_preference WHERE setting = ?', [
+        'server_host',
+      ]);
     } else {
       _db.execute(
         'INSERT OR REPLACE INTO string_preference (setting, value) VALUES (?, ?)',
