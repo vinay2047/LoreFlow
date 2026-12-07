@@ -325,13 +325,13 @@ and verification each use a call.
 
 **Group 5 — Design Thinking & Innovation**
 
-- **Lakshya Gupta** ([@Lakshya-Gupta1224](https://github.com/Lakshya-Gupta1224)) — AI · TTS & Voice
-- **Vinay Mohan Vinod** ([@vinay2047](https://github.com/vinay2047)) — AI · RAG & Verification
-- **Harsh Verma** ([@harshverma14](https://github.com/harshverma14)) — AI · Wake Word & STT
-- **Divyansh Gupta** ([@divyansh9369](https://github.com/divyansh9369)) — Frontend · Player & State
-- **Fatima Hussain** ([@fatimacysc](https://github.com/fatimacysc)) — Frontend · UX & Design
-- **Sanchita Anil Agte** ([@san-dae](https://github.com/san-dae)) — Frontend · Notebook & Voice UI
-- **Mangesh Agrawal** ([@MangeshCodes](https://github.com/MangeshCodes)) — Backend · API
-- **Javvadi Jagannadha Suri** ([@jagannadh37](https://github.com/jagannadh37)) — Backend · Horizon Engine
-- [@MatrixVoyage](https://github.com/MatrixVoyage)
-- [@newdayrocks](https://github.com/newdayrocks)
+- **Lakshya Gupta** ([@Lakshya-Gupta1224](https://github.com/Lakshya-Gupta1224)) — AI · TTS & Voice *(local TTS benchmarking, Kokoro-82M `bm_george` 24 kHz, lead-in cue, Android TTS fallback, wireless demo & APK)*
+- **Vinay Mohan Vinod** ([@vinay2047](https://github.com/vinay2047)) — AI · RAG & Verification *(BM25 + BGE RRF retrieval, LLM prompting for answers/recaps, verbatim quote, speaker & rebuttal checks)*
+- **Harsh Verma** ([@harshverma14](https://github.com/harshverma14)) — AI · Wake Word & STT *(`openWakeWord` with `onnxruntime-android` + AEC/NS, competing-phrase suppression, 16 kHz `AudioRecord` → STT)*
+- **Divyansh Gupta** ([@divyansh9369](https://github.com/divyansh9369)) — Frontend · Player & State *(Flutter state machine, multi-chapter player, seek handling, request guards against stale callbacks)*
+- **Fatima Hussain** ([@fatimacysc](https://github.com/fatimacysc)) — Frontend · UX & Design *(co-led 37 interviews, Warm Alabaster + Literata design system, Library, Player & Settings UI)*
+- **Sanchita Anil Agte** ([@san-dae](https://github.com/san-dae)) — Frontend · Notebook & Voice UI *(playhead-aware notebook, Theory composer, citation cards, voice/typed fallback with no-answer states)*
+- **Mangesh Agrawal** ([@MangeshCodes](https://github.com/MangeshCodes)) — Backend · API *(stateless `/v1/help`, 422/409/503/504 validation, single-slot lock, 20 s deadline, privacy-safe logs)*
+- **Javvadi Jagannadha Suri** ([@jagannadh37](https://github.com/jagannadh37)) — Backend · Horizon Engine *(millisecond `cutoff_ms` engine, deictic boost in 90 s window, `manifest_fingerprint` isolation)*
+- **Yuvraj Kumawat** ([@newdayrocks](https://github.com/newdayrocks)) — Backend · Content Pipeline *(deterministic build/export CLI, LibriVox–Gutenberg alignment, BGE matrices, catalog manifests)*
+- **Hemant Gaurav** ([@MatrixVoyage](https://github.com/MatrixVoyage)) — Backend · SQLite & Progress *(app-private schema, atomic played-range writes, playhead-gated queries, edition-isolated recovery)*
