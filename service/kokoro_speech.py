@@ -3,6 +3,7 @@
 import argparse
 import io
 import json
+import os
 import signal
 import threading
 import wave
@@ -122,14 +123,15 @@ def main():
         return wav_bytes(samples, sample_rate)
 
     synthesize("Story help is ready.")
-    with SpeechServer((HOST, PORT), synthesize) as server:
+    host = os.environ.get("LOREFLOW_BIND_HOST", HOST)
+    with SpeechServer((host, PORT), synthesize) as server:
         def stop(signum, frame):
             # shutdown() must run outside the serve_forever() thread.
             threading.Thread(target=server.shutdown, daemon=True).start()
 
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
-        print(f"Kokoro listening on http://{HOST}:{PORT}", flush=True)
+        print(f"Kokoro listening on http://{host}:{PORT}", flush=True)
         server.serve_forever()
 
 

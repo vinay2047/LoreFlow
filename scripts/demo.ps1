@@ -3,6 +3,7 @@
   Start Kokoro, FastAPI, ADB port forwarding, and Flutter on a connected Android device.
 .EXAMPLE
   .\scripts\demo.ps1
+  .\scripts\demo.ps1 -Wireless
   .\scripts\demo.ps1 -NoKokoro
   .\scripts\demo.ps1 -Model ollama
   .\scripts\demo.ps1 -Emulator
@@ -13,6 +14,7 @@ param(
   [string]$Model = 'gemini',
   [switch]$NoKokoro,
   [switch]$Emulator,
+  [switch]$Wireless,
   [string]$DeviceId = ''
 )
 
@@ -50,10 +52,13 @@ if ($provider -eq 'gemini' -and -not $env:GEMINI_API_KEY) {
   throw "GEMINI_API_KEY is not set in .env or environment."
 }
 
-$adb = Get-Command adb -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-if (-not $adb) {
-  $sdkAdb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-  if (Test-Path $sdkAdb) { $adb = $sdkAdb } else { throw "adb.exe not found." }
+$adb = $null
+if (-not $Emulator -and -not $Wireless) {
+  $adb = Get-Command adb -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+  if (-not $adb) {
+    $sdkAdb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+    if (Test-Path $sdkAdb) { $adb = $sdkAdb } else { throw "adb.exe not found." }
+  }
 }
 
 $logDir = Join-Path $Root '.loreflow\logs'
@@ -89,7 +94,17 @@ function Wait-LocalPort([int]$Port, [System.Diagnostics.Process]$Process, [strin
 
 $started = @()
 try {
-  if (-not $Emulator) {
+  if ($Wireless) {
+    $env:LOREFLOW_BIND_HOST = '0.0.0.0'
+    $ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+      Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -notlike '169.254.*' -and $_.AddressState -eq 'Preferred' } |
+      Select-Object -ExpandProperty IPAddress)
+    Write-Host "==> Wireless mode: binding FastAPI & Kokoro to 0.0.0.0"
+    if ($ips.Count -gt 0) {
+      Write-Host "==> Laptop IPv4 address(es): $($ips -join ', ')"
+      Write-Host "    Enter one of these in LoreFlow -> Listening settings -> Server host."
+    }
+  } elseif (-not $Emulator) {
     $devices = @(& $adb devices | ForEach-Object {
       if ($_ -match '^(\S+)\s+device$' -and $matches[1] -notmatch '^emulator-') { $matches[1] }
     })
@@ -136,12 +151,17 @@ try {
     Wait-LocalPort 8000 $backendProc 'FastAPI' 60
   }
 
-  Write-Host "==> Launching Flutter app"
-  Set-Location (Join-Path $Root 'app')
-  $flutterArgs = @('run')
-  if ($DeviceId) { $flutterArgs += @('-d', $DeviceId) }
-  if (-not $Emulator) { $flutterArgs += '--dart-define=LOREFLOW_USB_DEMO=true' }
-  & flutter @flutterArgs
+  if ($Wireless) {
+    Write-Host "==> Backend ready for wireless phone demo! Press Enter to stop."
+    Read-Host | Out-Null
+  } else {
+    Write-Host "==> Launching Flutter app"
+    Set-Location (Join-Path $Root 'app')
+    $flutterArgs = @('run')
+    if ($DeviceId) { $flutterArgs += @('-d', $DeviceId) }
+    if (-not $Emulator) { $flutterArgs += '--dart-define=LOREFLOW_USB_DEMO=true' }
+    & flutter @flutterArgs
+  }
 } finally {
   Set-Location $Root
   foreach ($proc in $started) {

@@ -46,6 +46,7 @@ class _LoreFlowState extends State<LoreFlow> {
   Future<_AppState> _load() async {
     final books = await loadLibrary(rootBundle.loadString);
     final data = LocalData(sqlite3.open(await _device.databasePath()));
+    _device.hostResolver = () => data.serverHost;
     final nightMode = data.nightMode;
     if (mounted && nightMode != null) _applyNightMode(nightMode);
     return (books: books, localData: data, progress: ProgressRepository(data));
@@ -69,7 +70,10 @@ class _LoreFlowState extends State<LoreFlow> {
             progress: state.progress,
             narration: _device,
             speech: _device,
-            transport: DeviceHelpTransport.forDemo(debugBuild: kDebugMode),
+            transport: DeviceHelpTransport.forDemo(
+              debugBuild: kDebugMode,
+              hostResolver: () => state.localData.serverHost,
+            ),
             onNightModeChanged: _applyNightMode,
           );
         }
@@ -218,6 +222,24 @@ class _LibraryViewState extends State<LibraryView> {
                       ],
                     ),
                   ),
+                  ListTile(
+                    leading: const Icon(Icons.wifi_tethering_rounded),
+                    title: const Text('Backend server host'),
+                    subtitle: Text(
+                      widget.data.serverHost.isEmpty
+                          ? 'Default ($demoServiceHost)'
+                          : widget.data.serverHost,
+                    ),
+                    onTap: () async {
+                      final edited = await _editServerHost(
+                        context,
+                        widget.data.serverHost,
+                      );
+                      if (edited != null) {
+                        update(() => widget.data.setServerHost(edited));
+                      }
+                    },
+                  ),
                 ],
               ),
             ),
@@ -225,6 +247,43 @@ class _LibraryViewState extends State<LibraryView> {
         },
       ),
     );
+  }
+
+  Future<String?> _editServerHost(BuildContext context, String current) async {
+    final controller = TextEditingController(text: current);
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Backend server host'),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.url,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Laptop IP or hostname',
+              hintText: 'e.g. 192.168.43.15 (blank = default)',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('Reset'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   Future<void> _requestWakePermission(WakePhrase wake) async {

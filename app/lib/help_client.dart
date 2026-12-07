@@ -6,9 +6,10 @@ import 'help_identity.dart';
 import 'library.dart';
 import 'local_data.dart';
 
-const demoServiceHost = bool.fromEnvironment('LOREFLOW_USB_DEMO')
-    ? '127.0.0.1'
-    : '10.0.2.2';
+const _configuredDemoHost = String.fromEnvironment('LOREFLOW_DEMO_HOST');
+const demoServiceHost = _configuredDemoHost != ''
+    ? _configuredDemoHost
+    : (bool.fromEnvironment('LOREFLOW_USB_DEMO') ? '127.0.0.1' : '10.0.2.2');
 
 enum HelpMode {
   question('question', NoteKind.question),
@@ -87,16 +88,33 @@ abstract interface class HelpTransport {
 }
 
 final class DeviceHelpTransport implements HelpTransport {
-  const DeviceHelpTransport(this.endpoint);
+  const DeviceHelpTransport(
+    this.endpoint, {
+    String Function()? hostResolver,
+  }) : _hostResolver = hostResolver;
 
-  DeviceHelpTransport.forDemo({required bool debugBuild})
-    : this(debugBuild ? Uri.http('$demoServiceHost:8000', '/v1/help') : null);
+  DeviceHelpTransport.forDemo({
+    required bool debugBuild,
+    String Function()? hostResolver,
+  }) : this(
+         (debugBuild || _configuredDemoHost != '')
+             ? Uri.http('$demoServiceHost:8000', '/v1/help')
+             : null,
+         hostResolver: hostResolver,
+       );
 
   final Uri? endpoint;
+  final String Function()? _hostResolver;
+
+  Uri? _resolveEndpoint() {
+    final custom = _hostResolver?.call().trim() ?? '';
+    if (custom.isNotEmpty) return Uri.http('$custom:8000', '/v1/help');
+    return endpoint;
+  }
 
   @override
   HelpCall submit(HelpInput input) {
-    final endpoint = this.endpoint;
+    final endpoint = _resolveEndpoint();
     if (endpoint == null) {
       return (
         result: Future.error(

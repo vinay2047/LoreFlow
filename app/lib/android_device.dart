@@ -13,10 +13,8 @@ import 'playback.dart';
 import 'played_history.dart';
 
 final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
-  AndroidDevice({Uri? kokoroEndpoint})
-    : _kokoroEndpoint =
-          kokoroEndpoint ??
-          (kDebugMode ? Uri.http('$demoServiceHost:8002', '/v1/speech') : null);
+  AndroidDevice({Uri? kokoroEndpoint, this.hostResolver})
+    : _kokoroEndpoint = kokoroEndpoint;
 
   static const _device = MethodChannel('io.loreflow/device');
   static const _playback = EventChannel('io.loreflow/device/playback');
@@ -25,7 +23,15 @@ final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
   static const _kokoroAudioTimeout = Duration(seconds: 5);
 
   final Uri? _kokoroEndpoint;
+  String Function()? hostResolver;
   HttpClient? _pendingVoice;
+
+  Uri? get _resolvedKokoroEndpoint {
+    if (_kokoroEndpoint != null) return _kokoroEndpoint;
+    final custom = hostResolver?.call().trim() ?? '';
+    if (custom.isNotEmpty) return Uri.http('$custom:8002', '/v1/speech');
+    return kDebugMode ? Uri.http('$demoServiceHost:8002', '/v1/speech') : null;
+  }
 
   @override
   late final Stream<PlaybackReport> events = _playback
@@ -169,8 +175,8 @@ final class AndroidDevice implements Narration, PhoneSpeech, WakePhrase {
     String language = 'en',
   }) async {
     Uint8List? audio;
-    if (language == 'en' && _kokoroEndpoint != null) {
-      final endpoint = _kokoroEndpoint;
+    final endpoint = _resolvedKokoroEndpoint;
+    if (language == 'en' && endpoint != null) {
       _pendingVoice?.close(force: true);
       final client = HttpClient()
         ..connectionTimeout = const Duration(milliseconds: 350)

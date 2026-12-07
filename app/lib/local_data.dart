@@ -128,7 +128,7 @@ final class LocalData implements ProgressStorage {
   }
 
   void _migrate() {
-    const latest = 2;
+    const latest = 3;
     final version = _db.select('PRAGMA user_version').single.values.single;
     if (version is! int || version > latest) {
       throw StateError('This database belongs to a newer version of LoreFlow');
@@ -162,11 +162,21 @@ final class LocalData implements ProgressStorage {
           );
         ''');
       }
-      _db.execute('''
-        ALTER TABLE notebook ADD COLUMN annotation TEXT;
-        CREATE TABLE preference (setting TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL);
-        PRAGMA user_version = 2;
-      ''');
+      if (version < 2) {
+        _db.execute('''
+          ALTER TABLE notebook ADD COLUMN annotation TEXT;
+          CREATE TABLE preference (setting TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL);
+        ''');
+      }
+      if (version < 3) {
+        _db.execute('''
+          CREATE TABLE IF NOT EXISTS string_preference (
+            setting TEXT PRIMARY KEY NOT NULL,
+            value TEXT NOT NULL
+          );
+        ''');
+      }
+      _db.execute('PRAGMA user_version = 3');
     });
   }
 
@@ -392,6 +402,29 @@ final class LocalData implements ProgressStorage {
       'INSERT OR REPLACE INTO preference (setting, value) VALUES (?, ?)',
       ['response_language', index < 0 ? 0 : index],
     );
+  }
+
+  String get serverHost {
+    final row = _db.select(
+      'SELECT value FROM string_preference WHERE setting = ?',
+      ['server_host'],
+    ).firstOrNull;
+    return (row?['value'] as String?) ?? '';
+  }
+
+  void setServerHost(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _db.execute(
+        'DELETE FROM string_preference WHERE setting = ?',
+        ['server_host'],
+      );
+    } else {
+      _db.execute(
+        'INSERT OR REPLACE INTO string_preference (setting, value) VALUES (?, ?)',
+        ['server_host', trimmed],
+      );
+    }
   }
 
   bool? _readPreference(String setting) {
