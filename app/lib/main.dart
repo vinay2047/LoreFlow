@@ -249,42 +249,11 @@ class _LibraryViewState extends State<LibraryView> {
     );
   }
 
-  Future<String?> _editServerHost(BuildContext context, String current) async {
-    final controller = TextEditingController(text: current);
-    try {
-      return await showDialog<String>(
+  Future<String?> _editServerHost(BuildContext context, String current) =>
+      showDialog<String>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Backend server host'),
-          content: TextField(
-            controller: controller,
-            keyboardType: TextInputType.url,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Laptop IP or hostname',
-              hintText: 'e.g. 192.168.43.15 (blank = default)',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, ''),
-              child: const Text('Reset'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text.trim()),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+        builder: (context) => _ServerHostDialog(initialHost: current),
       );
-    } finally {
-      controller.dispose();
-    }
-  }
 
   Future<void> _requestWakePermission(WakePhrase wake) async {
     try {
@@ -1385,4 +1354,53 @@ class _HelpPanelState extends State<_HelpPanel> {
       ),
     );
   }
+}
+
+class _ServerHostDialog extends StatefulWidget {
+  const _ServerHostDialog({required this.initialHost});
+
+  final String initialHost;
+
+  @override
+  State<_ServerHostDialog> createState() => _ServerHostDialogState();
+}
+
+class _ServerHostDialogState extends State<_ServerHostDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialHost,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Backend server host'),
+    content: TextField(
+      controller: _controller,
+      keyboardType: TextInputType.url,
+      autofocus: true,
+      decoration: const InputDecoration(
+        labelText: 'Laptop IP or hostname',
+        hintText: 'e.g. 192.168.43.15 (blank = default)',
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context, ''),
+        child: const Text('Reset'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _controller.text.trim()),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }
