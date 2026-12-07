@@ -21,18 +21,73 @@ LoreFlow plays audiobooks offline and lets listeners recover missed context—un
 
 | Library & Settings | Player & Broad Q&A |
 | :---: | :---: |
-| ![Library](project%20screenshots/01-library.jpg)<br>*Library (`01-library.jpg`)* | ![Player](project%20screenshots/03-player.jpg)<br>*Player (`03-player.jpg`)* |
-| ![Listening Settings](project%20screenshots/02-listening-settings.png)<br>*Listening Settings (`02-listening-settings.png`)* | ![Broad Characters Q&A](project%20screenshots/04-broad-characters-question.jpg)<br>*Broad Story-Wide Q&A (`04-broad-characters-question.jpg`)* |
+| <img src="project%20screenshots/01-library.jpg" width="220" alt="Library" /><br>*Library (`01-library.jpg`)* | <img src="project%20screenshots/03-player.jpg" width="220" alt="Player" /><br>*Player (`03-player.jpg`)* |
+| <img src="project%20screenshots/02-listening-settings.png" width="220" alt="Listening Settings" /><br>*Listening Settings (`02-listening-settings.png`)* | <img src="project%20screenshots/04-broad-characters-question.jpg" width="220" alt="Broad Characters Q&A" /><br>*Broad Story-Wide Q&A (`04-broad-characters-question.jpg`)* |
 
 | Relationship & Multilingual Q&A | Temporal Character Graph |
 | :---: | :---: |
-| ![Relationship Q&A](project%20screenshots/05-relationship-question-mrs-hudson.jpg)<br>*Relationship Q&A (`05-relationship-question-mrs-hudson.jpg`)* | ![Character Graph](project%20screenshots/08-character-graph.png)<br>*Character Graph (`08-character-graph.png`)* |
-| ![Hindi Answer](project%20screenshots/06-multilingual-answer-hindi.jpg)<br>*Hindi Scaffolding (`06-multilingual-answer-hindi.jpg`)* | ![Node Sheet](project%20screenshots/09-character-node-sheet.jpg)<br>*Node Sheet (`09-character-node-sheet.jpg`)* |
-| ![Bengali Answer](project%20screenshots/07-multilingual-answer-bengali.jpg)<br>*Bengali Scaffolding (`07-multilingual-answer-bengali.jpg`)* | ![Edge Sheet](project%20screenshots/10-character-edge-sheet.png)<br>*Edge Detail & Quick-Ask (`10-character-edge-sheet.png`)* |
+| <img src="project%20screenshots/05-relationship-question-mrs-hudson.jpg" width="220" alt="Relationship Q&A" /><br>*Relationship Q&A (`05-relationship-question-mrs-hudson.jpg`)* | <img src="project%20screenshots/08-character-graph.png" width="220" alt="Character Graph" /><br>*Character Graph (`08-character-graph.png`)* |
+| <img src="project%20screenshots/06-multilingual-answer-hindi.jpg" width="220" alt="Hindi Answer" /><br>*Hindi Scaffolding (`06-multilingual-answer-hindi.jpg`)* | <img src="project%20screenshots/09-character-node-sheet.jpg" width="220" alt="Node Sheet" /><br>*Node Sheet (`09-character-node-sheet.jpg`)* |
+| <img src="project%20screenshots/07-multilingual-answer-bengali.jpg" width="220" alt="Bengali Answer" /><br>*Bengali Scaffolding (`07-multilingual-answer-bengali.jpg`)* | <img src="project%20screenshots/10-character-edge-sheet.png" width="220" alt="Edge Sheet" /><br>*Edge Detail & Quick-Ask (`10-character-edge-sheet.png`)* |
 
 ---
 
 ## Architecture & Tech Stack
+
+### System Architecture
+![LoreFlow System Architecture](docs/architecture/loreflow-system-architecture.png)
+
+```mermaid
+flowchart LR
+    subgraph Mobile["Android / Flutter Client"]
+        UI["Flutter UI<br/>(Material 3 · Light/Night)"]
+        Player["Media3 ExoPlayer<br/>& MediaSession"]
+        Wake["openWakeWord<br/>(onnxruntime-android:1.20.0 + AEC/NS)"]
+        STT["Android SpeechRecognizer<br/>& TextToSpeech"]
+        DB[("sqlite3<br/>Progress & Notebook")]
+    end
+
+    subgraph Backend["Python 3.14 Answer Service (FastAPI)"]
+        API["FastAPI Endpoints"]
+        Retrieval["Hybrid Retrieval<br/>BAAI/bge-small-en-v1.5 + BM25 (RRF)"]
+        Graph["Temporal Character Graph<br/>Pure-Python BFS (service/graph.py)"]
+        TTS["Kokoro ONNX<br/>(bm_george)"]
+    end
+
+    subgraph LLM["LLM Backends"]
+        Gemini["Gemini Fallback Chain<br/>3.5-flash-lite → 3.1-flash-lite → 2.5-flash-lite"]
+        Ollama["Local Ollama<br/>qwen3.5:9b-q4_K_M"]
+    end
+
+    UI <--> Player
+    UI <--> DB
+    Wake -->|"'Hey Jarvis' Trigger"| STT
+    STT -->|Query + Playhead| API
+    UI -->|Typed Ask / Graph Tap| API
+    API --> Retrieval
+    API --> Graph
+    Retrieval --> LLM
+    Graph --> LLM
+    LLM --> API
+    API --> TTS
+    TTS -->|Audio Answer| UI
+    API -->|Fallback Text| STT
+```
+
+### Spoiler-Safe Query, Retrieval & Graph Pipeline
+![LoreFlow Query & Graph Pipeline](docs/architecture/loreflow-help-pipeline.png)
+
+```mermaid
+flowchart TD
+    Q["User Query + Current Playhead (cutoff_ms)"] --> Gate["Spoiler Horizon Filter<br/>Exclude events after cutoff_ms"]
+    Gate --> R["Hybrid Search<br/>BAAI/bge-small-en-v1.5 + BM25 (RRF)"]
+    Gate --> G["Temporal Graph BFS<br/>(service/graph.py)"]
+    R --> Ctx["Grounded Context<br/>(Book Passages + Graph Relations)"]
+    G --> Ctx
+    Ctx --> Gen{"LLM Generation<br/>Gemini (3.5 → 3.1 → 2.5) or Ollama"}
+    Gen --> Out["Spoiler-Safe Answer + Citations<br/>(+ Multilingual Scaffolding)"]
+    Out --> Voice["Kokoro ONNX (bm_george)<br/>or Android TTS"]
+```
 
 | Layer | Technology |
 | --- | --- |
